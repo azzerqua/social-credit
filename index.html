@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Connexion - Systeme Social Credit</title>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#121212">
+    <style>
+        .login-container {
+            max-width: 400px;
+            margin: 100px auto;
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            backdrop-filter: blur(10px);
+            text-align: center;
+        }
+
+        .login-logo {
+            font-size: 3rem;
+            margin-bottom: 20px;
+            color: #4CAF50;
+        }
+
+        .login-form input {
+            width: 100%;
+            padding: 12px;
+            margin: 10px 0;
+            border: none;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+        }
+
+        .login-form button {
+            width: 100%;
+            padding: 12px;
+            margin-top: 20px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .login-error {
+            color: #ff5252;
+            margin-top: 10px;
+        }
+
+        .auto-login-status {
+            display: none;
+            margin-top: 16px;
+            color: #cfd8dc;
+            font-size: 0.95rem;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        .auto-login-status.visible {
+            display: flex;
+        }
+
+        .auto-login-spinner {
+            width: 16px;
+            height: 16px;
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            border-top-color: #4CAF50;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="login-container">
+        <div class="login-logo">
+            <i class="fas fa-shield-alt"></i>
+        </div>
+        <h2>Systeme Social Credit</h2>
+
+        <form class="login-form" id="loginForm">
+            <input type="text" id="username" placeholder="Nom d'utilisateur" required>
+            <input type="password" id="password" placeholder="Mot de passe" required>
+            <button type="submit">Connexion</button>
+            <div class="login-error" id="loginError"></div>
+        </form>
+        <div class="auto-login-status" id="autoLoginStatus">
+            <span class="auto-login-spinner"></span>
+            <span>Connexion...</span>
+        </div>
+    </div>
+
+    <footer style="
+    position: fixed;
+    bottom: 10px;
+    right: 10px;
+    text-align: right;
+    font-size: 12px;
+    color: #666;
+    z-index: 100;
+">
+    <p style="margin: 0 0 5px 0;">site officiel du gouvernement du coucoustan</p>
+    <img src="flag.png" alt="coucoustand" width="100" height="auto">
+</footer>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('loginForm').addEventListener('submit', handleLoginSecure);
+    checkExistingSession();
+});
+
+async function checkExistingSession() {
+    const autoLoginStatus = document.getElementById('autoLoginStatus');
+    const errorElement = document.getElementById('loginError');
+
+    if (autoLoginStatus) {
+        autoLoginStatus.classList.add('visible');
+    }
+
+    try {
+        const sessionPromise = fetch('/.netlify/functions/me', {
+            method: 'GET',
+            credentials: 'include'
+        });
+        const timeoutPromise = new Promise(resolve => setTimeout(() => resolve(null), 1800));
+        const response = await Promise.race([sessionPromise, timeoutPromise]);
+
+        if (!response) {
+            return;
+        }
+
+        if (!response.ok) {
+            localStorage.removeItem('currentUser');
+            localStorage.removeItem('isAdmin');
+            localStorage.removeItem('authToken');
+
+            if (errorElement && response.status !== 401) {
+                errorElement.textContent = 'Session invalide, reconnectez-vous';
+            }
+            return;
+        }
+
+        const result = await response.json();
+        if (!result.user) {
+            return;
+        }
+
+        localStorage.setItem('currentUser', JSON.stringify(result.user));
+        localStorage.removeItem('isAdmin');
+        localStorage.removeItem('authToken');
+
+        if (result.user.role === 'admin') {
+            window.location.href = 'admin.html';
+        } else {
+            window.location.href = `user.html?name=${encodeURIComponent(result.user.name)}`;
+        }
+    } catch (error) {
+        console.log('Aucune session active trouvee');
+        localStorage.removeItem('currentUser');
+        localStorage.removeItem('isAdmin');
+        localStorage.removeItem('authToken');
+    } finally {
+        if (autoLoginStatus) {
+            autoLoginStatus.classList.remove('visible');
+        }
+    }
+}
+
+async function handleLoginSecure(event) {
+    event.preventDefault();
+
+    const username = document.getElementById('username').value;
+    const password = document.getElementById('password').value;
+    const errorElement = document.getElementById('loginError');
+    const loginBtn = document.querySelector('#loginForm button[type="submit"]');
+
+    loginBtn.disabled = true;
+    loginBtn.textContent = 'Connexion...';
+    errorElement.textContent = '';
+
+    try {
+        const response = await fetch('/.netlify/functions/auth', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ username, password })
+        });
+
+        const result = await response.json();
+
+        if (response.ok && result.success) {
+            localStorage.removeItem('isAdmin');
+            localStorage.removeItem('authToken');
+            localStorage.setItem('currentUser', JSON.stringify(result.user));
+
+            if (result.role === 'admin') {
+                window.location.href = 'admin.html';
+            } else {
+                window.location.href = `user.html?name=${encodeURIComponent(result.user.name)}`;
+            }
+            return;
+        }
+
+        errorElement.textContent = result.message || 'Identifiants incorrects';
+    } catch (error) {
+        console.error('Login error:', error);
+        errorElement.textContent = 'Erreur de connexion au serveur';
+    } finally {
+        loginBtn.disabled = false;
+        loginBtn.textContent = 'Connexion';
+    }
+}
+
+function logout() {
+    localStorage.removeItem('authToken');
+    localStorage.removeItem('currentUser');
+    localStorage.removeItem('isAdmin');
+    window.location.href = 'index.html';
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,175 @@
+{
+  "format": 1,
+  "generatedAt": "2026-04-22",
+  "source": "reconstructed-from-codebase-and-user-memory",
+  "notes": [
+    "Chronologie reconstruite a partir du code present, des dates locales et de ta memoire.",
+    "Les dates restent approximatives quand aucune trace exacte n'existe.",
+    "Le manifest ne contient pas de numero de version explicite, seulement l'etat PWA actuel."
+  ],
+  "releases": [
+    {
+      "version": "1.0.0",
+      "date": "2025-06-24",
+      "title": "PWA offline",
+      "changes": [
+        "Premiere base de l'application en PWA.",
+        "Fonctionnement offline au debut du projet.",
+        "Interface locale Social Credit avec gestion des contacts et du score."
+      ]
+    },
+    {
+      "version": "1.1.0",
+      "date": "2025-09-20",
+      "title": "Version serveur",
+      "changes": [
+        "Passage a une version connectee au serveur.",
+        "Chargement et synchronisation des donnees via Neon/Postgres.",
+        "Ajout des fonctions Netlify pour la persistance."
+      ]
+    },
+    {
+      "version": "1.1.1",
+      "date": "2025-09-20",
+      "title": "Fix maj",
+      "changes": [
+        "Corrections diverses apres le passage a la version serveur."
+      ]
+    },
+    {
+      "version": "1.2.0",
+      "date": "2026-02-07",
+      "title": "Notif",
+      "changes": [
+        "Ajout des notifications push.",
+        "Ajout du service worker et de la gestion PWA actuelle.",
+        "Souscription, desinscription, notification de test et historique des envois."
+      ]
+    },
+    {
+      "version": "1.3.0",
+      "date": "2026-02-06",
+      "title": "Reconnection auto et historique/graph",
+      "changes": [
+        "Ajout de la reconnexion automatique via refresh token.",
+        "Verification de session existante au lancement.",
+        "Historique ameliore.",
+        "Ajout du graphique d'evolution du score."
+      ]
+    },
+    {
+      "version": "1.4.0",
+      "date": "2025-12-14",
+      "title": "Couleur d'avatar",
+      "changes": [
+        "Ajout des couleurs ou gradients d'avatar.",
+        "Sauvegarde et rechargement de l'apparence des avatars."
+      ]
+    },
+    {
+      "version": "1.5.0",
+      "date": "2025-12-14",
+      "title": "Follower",
+      "changes": [
+        "Ajout des followers et suivis.",
+        "Ajout du code utilisateur pour suivre quelqu'un."
+      ]
+    },
+    {
+      "version": "1.6.0",
+      "date": "2025-12-14",
+      "title": "Recommendation",
+      "changes": [
+        "Ajout du systeme de recommandation utilisateur vers l'administration.",
+        "Gestion des statuts en attente, acceptee et refusee.",
+        "Impact sur l'historique et sur le score."
+      ]
+    },
+    {
+      "version": "1.6.1",
+      "date": "2025-12-14",
+      "title": "Fix maj",
+      "changes": [
+        "Corrections diverses apres l'ajout des recommandations."
+      ]
+    },
+    {
+      "version": "2.0.0",
+      "date": "2026-02-06",
+      "title": "Version securiser",
+      "changes": [
+        "Passage a une authentification securisee par JWT en cookie HttpOnly.",
+        "Ajout des endpoints auth, me, logout et verify-token.",
+        "Durcissement de la connexion et meilleure separation admin/utilisateur."
+      ]
+    },
+    {
+      "version": "2.1.1",
+      "date": "2026-02-06",
+      "title": "Fix reco auto sec",
+      "changes": [
+        "Corrections autour de la reconnexion automatique.",
+        "Corrections apres securisation.",
+        "Ajustements sur les recommandations."
+      ]
+    },
+    {
+      "version": "2.3.5",
+      "date": "2026-02-06",
+      "title": "Recommendation fix et ajout",
+      "changes": [
+        "Correctifs supplementaires sur les recommandations.",
+        "Ajouts fonctionnels cote admin et utilisateur."
+      ]
+    },
+    {
+      "version": "2.4.0",
+      "date": "2026-02-06",
+      "title": "Passage a 500-1500",
+      "changes": [
+        "Passage des anciens paliers 600-1300 vers 500-1500.",
+        "Mise a jour du cadran, des bornes, du graphique et des calculs de couleur."
+      ]
+    },
+    {
+      "version": "2.5.2",
+      "date": "2026-02-22",
+      "title": "Ajout superviseur",
+      "changes": [
+        "Ajout du role superviseur.",
+        "Gestion d'un quota de points pour superviseur.",
+        "Assignation de contacts a superviser.",
+        "Ajout des actions superviseur et notification lors d'une modification de score."
+      ]
+    },
+    {
+      "version": "2.6.2",
+      "date": "2026-04-22",
+      "title": "Ajout changelogs",
+      "changes": [
+        "Ajout des changelogs.",
+        "Ajout de limite pour les superviseur."
+      ]
+    },
+    {
+      "version": "2.7.6",
+      "date": "2026-05-03",
+      "title": "modification bonus/malus",
+      "changes": [
+        "possibiliter de modifier les bonus/malus et actions apres creation",
+        "systeme de whitelist/blacklist pour b/m",
+        "changement des statut manuel par user possible"
+      ]
+    },
+    {
+      "version": "2.8.4",
+      "date": "2026-05-10",
+      "title": "optimisation et login amélioré",
+      "changes": [
+        "amlioration de laffichage et du comportement du login ",
+        "fix de l'auto-login"
+      ]
+    }
+    
+  ]
+}

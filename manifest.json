@@ -1,0 +1,21 @@
+{
+  "name": "Social Credit System",
+  "short_name": "SocialCredit",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121212",
+  "theme_color": "#4a6fa5",
+  "description": "Gestionnaire de score social",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ]
+}

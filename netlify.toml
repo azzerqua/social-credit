@@ -1,0 +1,6 @@
+[build]
+  command = "cd netlify/functions && npm install && node run-migrations-local.js && cd ../.."
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"

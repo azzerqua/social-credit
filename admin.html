@@ -1,0 +1,1177 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Système Social Credit</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#121212">
+<style>
+
+        body {
+    padding-top: 5%;
+
+    }
+
+    .recommendations-list {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.recommendation-item {
+    background-color: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+    padding: 15px;
+    border: 1px solid #333;
+}
+
+.recommendation-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.recommendation-sender, .recommendation-receiver {
+    font-weight: bold;
+}
+
+.recommendation-object {
+    font-size: 1.1rem;
+    margin-bottom: 5px;
+}
+
+.recommendation-description {
+    margin-bottom: 10px;
+    color: #ccc;
+}
+
+.recommendation-credits {
+    font-weight: bold;
+    color: #4CAF50;
+}
+
+.recommendation-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.recommendation-actions button {
+    padding: 5px 10px;
+    border-radius: 5px;
+    border: none;
+    cursor: pointer;
+}
+
+.btn-reject {
+    background-color: #f44336;
+    color: white;
+}
+
+.btn-accept {
+    background-color: #4CAF50;
+    color: white;
+}
+
+.multiplier-select {
+    padding: 5px;
+    border-radius: 5px;
+    border: 1px solid #333;
+    background-color: #222;
+    color: white;
+}
+/* Ajoutez ce CSS pour le champ de raison */
+.recommendation-reason-field {
+    margin: 10px 0;
+}
+
+.recommendation-reason-field label {
+    display: block;
+    margin-bottom: 5px;
+    font-size: 0.9rem;
+}
+
+.admin-reason {
+    width: 100%;
+    padding: 8px;
+    border-radius: 4px;
+    border: 1px solid #444;
+    background-color: rgba(0, 0, 0, 0.3);
+    color: white;
+}
+
+.role-badge {
+    display: inline-block;
+    margin-left: 8px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    background: rgba(76, 175, 80, 0.2);
+    color: #9be7a3;
+    vertical-align: middle;
+}
+
+.helper-text {
+    display: block;
+    margin-top: 6px;
+    color: #9aa0a6;
+    font-size: 0.85rem;
+}
+
+.checkbox-inline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#edit-contact-supervisor-list {
+    min-height: 130px;
+}
+
+.contact-detail.loading .detail-avatar,
+.contact-detail.loading .detail-name,
+.contact-detail.loading .detail-score,
+.contact-detail.loading #current-bonuses,
+.contact-detail.loading #history-list {
+    position: relative;
+    color: transparent !important;
+}
+
+.contact-detail.loading .detail-avatar,
+.contact-detail.loading .detail-name,
+.contact-detail.loading .detail-score,
+.contact-detail.loading #current-bonuses,
+.contact-detail.loading #history-list {
+    border-radius: 10px;
+    background: linear-gradient(90deg, #242424 25%, #343434 37%, #242424 63%);
+    background-size: 400% 100%;
+    animation: adminSkeletonShimmer 1.2s ease-in-out infinite;
+}
+
+.contact-detail.loading .detail-avatar {
+    width: 86px;
+    height: 86px;
+    margin: 0 auto 14px;
+}
+
+.contact-detail.loading .detail-name {
+    max-width: 260px;
+    margin: 0 auto 12px;
+    min-height: 28px;
+}
+
+.contact-detail.loading .detail-score {
+    min-height: 44px;
+}
+
+.contact-detail.loading #current-bonuses,
+.contact-detail.loading #history-list {
+    min-height: 120px;
+}
+
+@keyframes adminSkeletonShimmer {
+    0% { background-position: 100% 0; }
+    100% { background-position: 0 0; }
+}
+
+</style>
+</head>
+<body>
+    <!-- Background effect -->
+    <div class="score-bg" id="scoreBackground"></div>
+    
+    <!-- Main Container -->
+    <div class="container">
+        <!-- Navigation Tabs -->
+        <div class="nav-tabs">
+            <div class="nav-tab active" data-page="contacts">
+                <i class="fas fa-users"></i>
+                
+            </div>
+            <div class="nav-tab" data-page="bonus">
+                <i class="fas fa-star"></i>
+                
+            </div>
+            <div class="nav-tab" data-page="actions">
+                <i class="fas fa-bolt"></i>
+                
+            </div>
+            <div class="nav-tab" data-page="recommendations">
+    <i class="fas fa-paper-plane"></i>
+    
+</div>
+
+
+        </div>
+        
+        <!-- Contacts Page -->
+        <div class="page active" id="contacts-page">
+            <div class="header">
+                <h1>Contacts</h1>
+                <div class="header-actions">
+                    <button class="btn btn-circle" id="sort-btn">
+                        <i class="fas fa-sort"></i>
+                    </button>
+                    <div class="sort-options" id="sort-options">
+                        <div class="sort-option" data-sort="name">
+                            <i class="fas fa-font"></i> Par nom
+                        </div>
+                        <div class="sort-option" data-sort="score">
+                            <i class="fas fa-sort-numeric-down"></i> Par score
+                        </div>
+                        <div class="sort-option" data-sort="date">
+                            <i class="fas fa-clock"></i> date
+                        </div>
+                    </div>
+                    <button class="btn btn-circle" id="add-contact-btn">
+                        <i class="fas fa-plus"></i>
+                    </button>
+                    <button class="btn btn-circle btn-neutral" id="reset-btn">
+                        <i class="fas fa-undo"></i>
+                    </button>
+                </div>
+            </div>
+            
+            <div class="contact-list" id="contact-list">
+                <!-- Contacts will be added here dynamically -->
+            </div>
+        </div>
+        
+        <!-- Bonus/Malus Page -->
+        <div class="page" id="bonus-page">
+            <div class="header">
+                <h1>Bonus/Malus</h1>
+                <button class="btn" id="add-bonus-btn">
+                    <i class="fas fa-plus"></i> Ajouter
+                </button>
+            </div>
+            
+            <div class="bonus-list" id="bonus-list">
+                <!-- Bonus/Malus will be added here dynamically -->
+            </div>
+        </div>
+        
+        <!-- Actions Page -->
+        <div class="page" id="actions-page">
+            <div class="header">
+                <h1>Actions Prédéfinies</h1>
+                <button class="btn" id="add-action-btn">
+                    <i class="fas fa-plus"></i> Ajouter
+                </button>
+            </div>
+            
+            <div class="actions-tainer" id="actions-container">
+                <!-- Predefined actions will be added here dynamically -->
+            </div>
+        </div>
+
+        
+    <!-- Page Recommandations -->
+<div class="page" id="recommendations-page">
+    <div class="header">
+        <h1>Recommandations</h1>
+    </div>
+    
+    <div class="recommendations-list" id="recommendations-list">
+        <!-- Les recommandations seront chargées ici -->
+    </div>
+</div>
+        
+        <!-- Contact Detail Page (hidden by default) -->
+        <div class="page" id="contact-detail-page">
+            <div class="header">
+                <button class="btn btn-secondary" id="back-btn">
+                    <i class="fas fa-arrow-left"></i>
+                </button>
+                  <button class="logout-btn" id="logoutBtn">
+    <i class="fas fa-sign-out-alt"></i>
+  </button>
+                <h1 id="detail-name">Détail</h1>
+                <div>
+                    <button class="btn" id="edit-contact-btn">
+                        <i class="fas fa-edit"></i>
+                    </button>
+                    <button class="btn btn-danger" id="delete-contact-btn">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>
+            </div>
+            
+            <div class="contact-detail" id="contact-detail-view">
+                <div class="detail-avatar" id="detail-avatar">JD</div>
+                <h2 class="detail-name" id="detail-name-text">John Doe</h2>
+                
+<div class="detail-score-container">
+    <div class="score-dial">
+        <div class="dial-container">
+            <div class="dial-outline"></div>
+        </div>
+        <div class="dial-marker" id="dial-marker"></div>
+        <div class="dial-min">500</div>
+        <div class="dial-max">1500</div>
+        <div class="dial-center">
+            <div class="detail-score" id="detail-score-large">850</div>
+            <div class="score-change" id="score-change">+50</div>
+        </div>
+    </div>
+</div>
+                
+                <div class="score-actions">
+
+                     <button class="score-btn decrease-btn" id="decrease-btn">
+                        <i class="fas fa-minus"></i>
+                    </button>
+                    <button class="score-btn increase-btn" id="increase-btn">
+                        <i class="fas fa-plus"></i>
+                    </button>
+
+                </div>
+                
+                <div class="bonus-section">
+                    <h3>Privilèges & Restrictions</h3>
+                    <div class="bonus-subsection">
+                        <div class="bonus-subtitle-row">
+                            <h4>Appliques</h4>
+                            <div>
+                                <button class="btn btn-secondary btn-sm" id="current-bonuses-all">Plus</button>
+                                <button class="btn btn-secondary btn-sm" id="current-bonuses-more" style="display: none;">Voir plus</button>
+                            </div>
+                        </div>
+                        <div class="bonus-list" id="current-bonuses">
+                            <!-- Current bonuses/malus will be added here dynamically -->
+                        </div>
+                    </div>
+                    <div class="bonus-subsection" id="upcoming-bonuses-section" style="display: none;">
+                        <div class="bonus-subtitle-row">
+                            <h4>A atteindre</h4>
+                            <button class="btn btn-secondary btn-sm" id="upcoming-bonuses-more" style="display: none;">Voir plus</button>
+                        </div>
+                        <div class="bonus-list" id="upcoming-bonuses">
+                            <!-- Upcoming bonuses/malus will be added here dynamically -->
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="history-section">
+                    <h3>Historique</h3>
+                    <div class="history-list" id="history-list">
+                        <!-- History items will be added here dynamically -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Actions Panel -->
+    <div class="actions-panel" id="actions-panel">
+        <div class="actions-panel-header">
+            <div class="actions-panel-title" id="panel-title">Actions</div>
+            <button class="actions-panel-close" id="close-actions-panel">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        <div class="actions-container" id="actions-panel-container">
+            <!-- Actions will be added here dynamically -->
+        </div>
+        <div class="manual-change">
+            <button class="manual-change-btn" id="manual-change-btn">
+                <i class="fas fa-pen"></i> Modification manuelle
+            </button>
+        </div>
+    </div>
+    
+    <!-- Add Contact Modal -->
+    <div class="modal" id="add-contact-modal">
+        <div class="modal-content">
+            <button class="modal-close" id="close-add-contact-modal">
+                <i class="fas fa-times"></i>
+            </button>
+            <h2 class="modal-title">Ajouter un contact</h2>
+            <div class="form-group">
+                <label for="contact-name">Nom</label>
+                <input type="text" class="form-control" id="contact-name" placeholder="Nom du contact">
+            </div>
+            <div class="form-group">
+                <label for="contact-initials">Initiales (pour l'avatar)</label>
+                <input type="text" class="form-control" id="contact-initials" placeholder="Ex: JD" maxlength="2">
+            </div>
+            <div class="form-group">
+                <label for="initial-score">Score initial (500-1500)</label>
+                <input type="number" class="form-control" id="initial-score" value="1000" min="500" max="1500">
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="cancel-add-contact">Annuler</button>
+                <button class="btn" id="save-contact">Enregistrer</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Edit Contact Modal -->
+    <div class="modal" id="edit-contact-modal">
+        <div class="modal-content">
+            <button class="modal-close" id="close-edit-contact-modal">
+                <i class="fas fa-times"></i>
+            </button>
+            <h2 class="modal-title">Modifier le contact</h2>
+            <div class="form-group">
+                <label for="edit-contact-name">Nom</label>
+                <input type="text" class="form-control" id="edit-contact-name">
+            </div>
+            
+            <div class="form-group">
+                <label for="edit-contact-initials">Initiales (pour l'avatar)</label>
+                <input type="text" class="form-control" id="edit-contact-initials" maxlength="2">
+            </div>
+
+            <div class="form-group">
+                <label for="edit-contact-password">Mot de passe</label>
+                <input type="password" class="form-control" id="edit-contact-password" placeholder="Laisser vide pour garder user123">
+            </div>
+
+            <div class="form-group" id="edit-supervisor-role-group">
+                <label class="checkbox-inline" for="edit-contact-is-supervisor">
+                    <input type="checkbox" id="edit-contact-is-supervisor">
+                    Contact superviseur
+                </label>
+            </div>
+
+            <div id="edit-supervisor-fields" style="display:none;">
+                <div class="form-group">
+                    <label for="edit-contact-supervisor-quota">Quota SC superviseur</label>
+                    <input type="number" class="form-control" id="edit-contact-supervisor-quota" min="0" value="0">
+                </div>
+                <div class="form-group">
+                    <label for="edit-contact-supervisor-list">Liste des personnes attribuées</label>
+                    <select class="form-control" id="edit-contact-supervisor-list" multiple></select>
+                    <small class="helper-text">Maintenez Ctrl (ou Cmd) pour selectionner plusieurs contacts.</small>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="cancel-edit-contact">Annuler</button>
+                <button class="btn" id="update-contact">Mettre à jour</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Add Bonus/Malus Modal -->
+    <div class="modal" id="add-bonus-modal">
+        <div class="modal-content">
+            <button class="modal-close" id="close-add-bonus-modal">
+                <i class="fas fa-times"></i>
+            </button>
+            <h2 class="modal-title">Ajouter un Bonus/Malus</h2>
+            <div class="form-group">
+                <label for="bonus-type">Type</label>
+                <select class="form-control" id="bonus-type">
+                    <option value="bonus">Bonus</option>
+                    <option value="malus">Malus</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="bonus-threshold">Seuil de score</label>
+                <input type="number" class="form-control" id="bonus-threshold" min="500" max="1500" value="1000">
+            </div>
+            <div class="form-group">
+                <label for="bonus-scope-mode">Type d'application</label>
+                <select class="form-control" id="bonus-scope-mode">
+                    <option value="all">Tout le monde</option>
+                    <option value="whitelist">Whitelist</option>
+                    <option value="blacklist">Blacklist</option>
+                </select>
+            </div>
+            <div class="form-group" id="bonus-scope-users-group">
+                <label for="bonus-scope-users">Liste</label>
+                <select class="form-control" id="bonus-scope-users" multiple size="6"></select>
+            </div>
+            <div class="form-group">
+                <label for="bonus-title">Titre</label>
+                <input type="text" class="form-control" id="bonus-title" placeholder="Ex: Accès VIP">
+            </div>
+            <div class="form-group">
+                <label for="bonus-description">Description</label>
+                <textarea class="form-control" id="bonus-description" placeholder="Ex: Accès prioritaire aux services" rows="3"></textarea>
+            </div>
+            <div class="form-group">
+                <label for="bonus-icon">Icône</label>
+                <select class="form-control" id="bonus-icon">
+                    <option value="fas fa-crown">Couronne</option>
+                    <option value="fas fa-star">Étoile</option>
+                    <option value="fas fa-gem">Diamant</option>
+                    <option value="fas fa-clock">Horloge</option>
+                    <option value="fas fa-ban">Interdit</option>
+                    <option value="fas fa-exclamation-triangle">Avertissement</option>
+                </select>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="cancel-add-bonus">Annuler</button>
+                <button class="btn" id="save-bonus">Enregistrer</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal" id="bonus-mode-modal">
+        <div class="modal-content">
+            <button class="modal-close" id="close-bonus-mode-modal">
+                <i class="fas fa-times"></i>
+            </button>
+            <h2 class="modal-title">Mode du bonus/malus</h2>
+            <div class="form-group">
+                <label for="bonus-mode-rule-name">RÃ¨gle</label>
+                <input type="text" class="form-control" id="bonus-mode-rule-name" readonly>
+            </div>
+            <div class="form-group">
+                <label for="bonus-user-mode">Mode pour cet utilisateur</label>
+                <select class="form-control" id="bonus-user-mode">
+                    <option value="a_atteindre">A atteindre</option>
+                    <option value="normal">Normal</option>
+                    <option value="atteint">Atteint</option>
+                </select>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="cancel-bonus-mode">Annuler</button>
+                <button class="btn" id="save-bonus-mode">Enregistrer</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Add Action Modal -->
+    <div class="modal" id="add-action-modal">
+        <div class="modal-content">
+            <button class="modal-close" id="close-add-action-modal">
+                <i class="fas fa-times"></i>
+            </button>
+            <h2 class="modal-title" id="action-modal-title">Ajouter une action</h2>
+            <div class="form-group">
+                <label for="action-title">Titre de l'action</label>
+                <input type="text" class="form-control" id="action-title" placeholder="Ex: Bonne conduite">
+            </div>
+            <div class="form-group">
+                <label for="action-points">Points (+/-)</label>
+                <input type="number" class="form-control" id="action-points" value="50">
+            </div>
+            <div class="form-group">
+                <label for="action-icon">Icône</label>
+                <select class="form-control" id="action-icon">
+                    <option value="fas fa-heart">Cœur</option>
+                    <option value="fas fa-star">Étoile</option>
+                    <option value="fas fa-thumbs-up">Pouce levé</option>
+                    <option value="fas fa-flag">Drapeau</option>
+                    <option value="fas fa-award">Récompense</option>
+                    <option value="fas fa-handshake">Poignée de main</option>
+                    <option value="fas fa-times-circle">Interdiction</option>
+                    <option value="fas fa-ban">Bloqué</option>
+                    <option value="fas fa-exclamation-triangle">Avertissement</option>
+                    <option value="fas fa-hand-paper">Stop</option>
+                    <option value="fas fa-angry">Colère</option>
+                </select>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="cancel-add-action">Annuler</button>
+                <button class="btn" id="save-action">Enregistrer</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Change Score Modal -->
+    <div class="modal" id="change-score-modal">
+        <div class="modal-content">
+            <button class="modal-close" id="close-change-score-modal">
+                <i class="fas fa-times"></i>
+            </button>
+            <h2 class="modal-title">Modifier le score</h2>
+            <div class="form-group">
+                <label for="score-change-value">Modification (+/-)</label>
+                <input type="number" class="form-control" id="score-change-value" value="50">
+            </div>
+            <div class="form-group">
+                <label for="change-reason">Raison</label>
+                <textarea class="form-control" id="change-reason" placeholder="Ex: Bon comportement" rows="3"></textarea>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="cancel-score-change">Annuler</button>
+                <button class="btn" id="save-score-change">Appliquer</button>
+            </div>
+        </div>
+    </div>
+
+
+    <script src="release-notes.js"></script>
+    <script src="notifications.js"></script>
+    <script src="script.js"></script>
+    <script>
+
+    // Variables globales pour la gestion de session
+    let sessionRefreshInterval;
+
+    // Fonction pour vérifier et rafraîchir la session
+    async function checkAndRefreshSession() {
+        try {
+            const response = await fetch('/.netlify/functions/me', {
+                method: 'GET',
+                credentials: 'include'
+            });
+
+            if (!response.ok) {
+                // Session expirée, essayer de rafraîchir
+                await refreshSession();
+                return false;
+            }
+
+            const result = await response.json();
+            return result.user;
+        } catch (error) {
+            console.error('Erreur de vérification de session:', error);
+            return false;
+        }
+    }
+
+    // Fonction pour rafraîchir le token
+    async function refreshSession() {
+        try {
+            const response = await fetch('/.netlify/functions/refresh-token', {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' }
+            });
+
+            if (!response.ok) {
+                throw new Error('Impossible de rafraîchir la session');
+            }
+
+            const result = await response.json();
+            return result.success && result.user;
+        } catch (error) {
+            console.error('Erreur de refresh session:', error);
+            window.location.href = 'index.html';
+            return false;
+        }
+    }
+
+    // Vérifier les droits administrateur au chargement de la page
+    document.addEventListener('DOMContentLoaded', async () => {
+        try {
+            // Vérifier d'abord la session existante
+            let user = await checkAndRefreshSession();
+            
+            if (!user) {
+                // Essayer de rafraîchir la session
+                user = await refreshSession();
+                if (!user) {
+                    window.location.href = 'index.html';
+                    return;
+                }
+            }
+
+            // Vérifier si l'utilisateur a le rôle admin
+            if (!user || user.role !== 'admin') {
+                const userInfo = user ? `${user.name} (${user.role})` : 'Utilisateur inconnu';
+                alert(`Vos droits ont été mis à jour !\nUtilisateur: ${userInfo}\n\nVeuillez vous reconnecter pour accéder aux fonctionnalités administrateur.`);
+                window.location.href = 'index.html';
+                return;
+            }
+
+            // L'utilisateur est admin, continuer le chargement normal
+            console.log('Accès admin autorisé pour:', user.name);
+            
+            // Démarrer le refresh automatique de session toutes les 10 minutes
+            await window.releaseNotesManager?.checkForUpdates(user.id);
+            sessionRefreshInterval = setInterval(async () => {
+                await refreshSession();
+            }, 10 * 60 * 1000);
+
+        } catch (error) {
+            console.error('Erreur de vérification des droits:', error);
+            window.location.href = 'index.html';
+        }
+    });
+
+    // Rafraîchir la session quand l'onglet reprend le focus
+    document.addEventListener('visibilitychange', async () => {
+        if (!document.hidden) {
+            await checkAndRefreshSession();
+        }
+    });
+
+    // Nettoyer l'intervalle au déchargement de la page
+    window.addEventListener('beforeunload', () => {
+        if (sessionRefreshInterval) {
+            clearInterval(sessionRefreshInterval);
+        }
+    });
+
+    // Gestion déconnexion
+        document.getElementById('logoutBtn').addEventListener('click', async () => {
+            if (sessionRefreshInterval) {
+                clearInterval(sessionRefreshInterval);
+            }
+            
+            try {
+                // Appeler la fonction logout côté serveur pour nettoyer les cookies
+                await fetch('/.netlify/functions/logout', {
+                    method: 'POST',
+                    credentials: 'include'
+                });
+            } catch (error) {
+                console.error('Erreur lors de la déconnexion:', error);
+            }
+            
+            localStorage.removeItem('authToken');
+            localStorage.removeItem('currentUser');
+            window.location.href = 'index.html';
+        });
+        
+async function showCurrentBonuses(score) {
+    const container = document.getElementById('current-bonuses');
+    if (!container) return;
+    
+    container.innerHTML = '';
+    
+    try {
+        // Charger les bonus/malus depuis la base de données
+        const response = await fetch('/.netlify/functions/neon-proxy', {
+            method: 'POST',
+            headers: { 
+                'Content-Type': 'application/json'
+            },
+            credentials: 'include',
+            body: JSON.stringify({
+                query: 'SELECT * FROM bonus_malus ORDER BY threshold DESC'
+            })
+        });
+
+        if (!response.ok) {
+            throw new Error('Erreur lors du chargement des bonus/malus');
+        }
+
+        const result = await response.json();
+        const bonusMalus = result.data || result.rows || [];
+        
+        const applicable = bonusMalus.filter(item => 
+            (item.type === 'bonus' && score >= item.threshold) ||
+            (item.type === 'malus' && score <= item.threshold)
+        );
+        
+        if (applicable.length === 0) {
+            container.innerHTML = '<p>Aucun bonus/malus applicable</p>';
+            return;
+        }
+        
+        applicable.forEach(item => {
+            const element = document.createElement('div');
+            element.className = `bonus-item ${item.type}`;
+            element.innerHTML = `
+                <div class="bonus-icon ${item.type}">
+                    <i class="${item.icon}"></i>
+                </div>
+                <div class="bonus-content">
+                    <div class="bonus-title">${item.title}</div>
+                    <div class="bonus-description">${item.description}</div>
+                </div>
+            `;
+            container.appendChild(element);
+        });
+    } catch (error) {
+        console.error('Erreur lors du chargement des bonus/malus:', error);
+        container.innerHTML = '<p>Erreur lors du chargement des bonus/malus</p>';
+    }
+}
+
+async function showCurrentBonuses(contactOrScore) {
+    if (typeof window.renderAdminCurrentBonuses === 'function') {
+        return window.renderAdminCurrentBonuses(contactOrScore);
+    }
+}
+
+// Charger les recommandations
+async function loadRecommendations() {
+    try {
+
+        const response = await fetch('/.netlify/functions/neon-proxy', {
+            method: 'POST',
+            headers: { 
+                'Content-Type': 'application/json'
+            },
+            credentials: 'include',
+            body: JSON.stringify({
+                query: `
+                    SELECT r.id, r.object, r.description, r.credits, r.status, r.multiplier, 
+                           r.created_at, r.admin_reason, r.admin_decision_date,
+                           s.name as sender_name, s.initials as sender_initials
+                    FROM recommendations r
+                    JOIN contacts s ON r.sender_id = s.id
+                    WHERE r.status = 'pending'
+                    ORDER BY r.created_at DESC
+                `
+            })
+        });
+
+        const result = await response.json();
+        const recommendationsList = document.getElementById('recommendations-list');
+        recommendationsList.innerHTML = '';
+
+        // Vérifier plusieurs formats de réponse possibles
+        let recommendationData = [];
+        if (result.data && Array.isArray(result.data)) {
+            recommendationData = result.data;
+        } else if (result.rows && Array.isArray(result.rows)) {
+            recommendationData = result.rows;
+        }
+
+        if (recommendationData.length > 0) {
+            recommendationData.forEach(rec => {
+            const item = document.createElement('div');
+            item.className = 'recommendation-item';
+            item.innerHTML = `
+                <div class="recommendation-header">
+                    <div>
+                        <span class="recommendation-sender">${rec.sender_name} (${rec.sender_initials})</span>
+                        <i class="fas fa-arrow-right"></i>
+                        <span>Administrateur</span>
+                    </div>
+                    <div class="recommendation-date">${new Date(rec.created_at).toLocaleString()}</div>
+                </div>
+                <div class="recommendation-object">${rec.object}</div>
+                <div class="recommendation-description">${rec.description}</div>
+                <div class="recommendation-credits">Crédits: ${rec.credits}</div>
+                
+                <!-- AJOUT: Champ pour la raison de la décision -->
+                <div class="recommendation-reason-field">
+                    <label for="admin-reason-${rec.id}">Raison de la décision:</label>
+                    <textarea class="form-control admin-reason" id="admin-reason-${rec.id}" rows="2" placeholder="Expliquez la raison de votre décision..."></textarea>
+                </div>
+                
+                <div class="recommendation-actions">
+                    <button class="btn-reject" data-id="${rec.id}">Décliner</button>
+                    <select class="multiplier-select" data-id="${rec.id}">
+                        <option value="0">x0 (refusé)</option>
+                        <option value="1">x1 (accepté)</option>
+                        <option value="2">x2 (bien)</option>
+                        <option value="3">x3 (excellent)</option>
+                    </select>
+                    <button class="btn-accept" data-id="${rec.id}">Accepter</button>
+                </div>
+            `;
+            recommendationsList.appendChild(item);
+        });
+
+            // Ajouter les événements
+            document.querySelectorAll('.btn-reject').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const id = btn.getAttribute('data-id');
+                    handleRecommendation(id, 'rejected');
+                });
+            });
+
+            document.querySelectorAll('.btn-accept').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const id = btn.getAttribute('data-id');
+                    const multiplierSelect = document.querySelector(`.multiplier-select[data-id="${id}"]`);
+                    const multiplier = parseInt(multiplierSelect.value);
+                    handleRecommendation(id, 'accepted', multiplier);
+                });
+            });
+        } else {
+            recommendationsList.innerHTML = '<p>Aucune recommandation en attente</p>';
+        }
+    } catch (err) {
+        console.error(err);
+        showNotification('Erreur lors du chargement des recommandations', 'error');
+    }
+}
+
+// Gérer une recommandation (accepter ou rejeter)
+async function handleRecommendation(id, status, multiplier = 1) {
+    try {
+
+        // Récupérer les détails de la recommandation
+        const response = await fetch('/.netlify/functions/neon-proxy', {
+            method: 'POST',
+            headers: { 
+                'Content-Type': 'application/json'
+            },
+            credentials: 'include',
+            body: JSON.stringify({
+                query: `
+                    SELECT r.*, s.name as sender_name, s.score as sender_score, s.history as sender_history
+                    FROM recommendations r
+                    JOIN contacts s ON r.sender_id = s.id
+                    WHERE r.id = ${id}
+                `
+            })
+        });
+        const reason = document.getElementById(`admin-reason-${id}`).value.trim();
+
+        const result = await response.json();
+        
+        // Vérifier plusieurs formats de réponse possibles
+        let recommendationData = null;
+        if (result.data && Array.isArray(result.data) && result.data.length > 0) {
+            recommendationData = result.data[0];
+        } else if (result.rows && Array.isArray(result.rows) && result.rows.length > 0) {
+            recommendationData = result.rows[0];
+        }
+        
+        if (!recommendationData) {
+            showNotification('Recommandation non trouvée', 'error');
+            return;
+        }
+
+        const rec = recommendationData;
+
+        // Mettre à jour le statut de la recommandation
+        const updateResponse = await fetch('/.netlify/functions/neon-proxy', {
+            method: 'POST',
+            headers: { 
+                'Content-Type': 'application/json'
+            },
+            credentials: 'include',
+            body: JSON.stringify({
+                query: `
+                    UPDATE recommendations 
+                    SET status = '${status}', 
+                        multiplier = ${multiplier},
+                        admin_reason = '${reason.replace(/'/g, "''")}',
+                        admin_decision_date = NOW()
+                    WHERE id = ${id}
+                `
+            })
+        });
+
+        if (!updateResponse.ok) {
+            throw new Error('Erreur lors de la mise à jour de la recommandation');
+        }
+
+        if (status === 'rejected') {
+            // Retourner les crédits à l'expéditeur
+            const newSenderScore = rec.sender_score + rec.credits;
+            const senderHistoryEntry = {
+                date: new Date().toISOString(),
+                change: rec.credits,
+                reason: `Recommandation déclinée par l'admin: ${rec.object}`,
+                type: 'recommendation_rejected'
+            };
+            const updatedSenderHistory = [senderHistoryEntry, ...(rec.sender_history || [])];
+
+            // Mettre à jour l'expéditeur
+            await fetch('/.netlify/functions/neon-proxy', {
+                method: 'POST',
+                headers: { 
+                    'Content-Type': 'application/json'
+                },
+                credentials: 'include',
+                body: JSON.stringify({
+                    query: `
+                        UPDATE contacts 
+                        SET score = ${newSenderScore}, 
+                            history = '${JSON.stringify(updatedSenderHistory).replace(/'/g, "''")}'::jsonb
+                        WHERE id = ${rec.sender_id}
+                    `
+                })
+            });
+
+            // Envoyer une notification push à l'utilisateur
+            try {
+                if (typeof sendNotification === 'function') {
+                    await sendNotification(
+                        rec.sender_id,
+                        'Recommandation rejetée',
+                        `Votre recommandation "${rec.object}" a été rejetée. ${rec.credits} points ont été restaurés.`,
+                        'warning',
+                        '/user.html'
+                    );
+                }
+            } catch (notifError) {
+                console.error('Erreur envoi notification:', notifError);
+            }
+        } else if (status === 'accepted') {
+            // Calculer les crédits à ajouter à l'expéditeur
+            const creditsToAdd = rec.credits * multiplier;
+            const newSenderScore = rec.sender_score + creditsToAdd;
+
+            // Mettre à jour l'historique de l'expéditeur
+            const senderHistoryEntry = {
+                date: new Date().toISOString(),
+                change: creditsToAdd,
+                reason: `Recommandation acceptée par l'admin (x${multiplier}): ${rec.object}`,
+                type: 'recommendation_accepted'
+            };
+            const updatedSenderHistory = [senderHistoryEntry, ...(rec.sender_history || [])];
+
+            // Mettre à jour l'expéditeur
+            await fetch('/.netlify/functions/neon-proxy', {
+                method: 'POST',
+                headers: { 
+                    'Content-Type': 'application/json'
+                },
+                credentials: 'include',
+                body: JSON.stringify({
+                    query: `
+                        UPDATE contacts 
+                        SET score = ${newSenderScore}, 
+                            history = '${JSON.stringify(updatedSenderHistory).replace(/'/g, "''")}'::jsonb
+                        WHERE id = ${rec.sender_id}
+                    `
+                })
+            });
+
+            // Envoyer une notification push à l'utilisateur
+            try {
+                if (typeof sendNotification === 'function') {
+                    await sendNotification(
+                        rec.sender_id,
+                        'Recommandation acceptée',
+                        `Votre recommandation "${rec.object}" a été acceptée avec un multiplicateur x${multiplier}. +${creditsToAdd} points ajoutés.`,
+                        'success',
+                        '/user.html'
+                    );
+                }
+            } catch (notifError) {
+                console.error('Erreur envoi notification:', notifError);
+            }
+        }
+
+        // Recharger la liste des recommandations
+        loadRecommendations();
+        showNotification(`Recommandation ${status === 'rejected' ? 'déclinée' : 'acceptée'}!`, 'success');
+    } catch (err) {
+        console.error(err);
+        showNotification('Erreur lors du traitement', 'error');
+    }
+}
+
+// Fonction de notification
+function showNotification(message, type = 'info') {
+    // Créer l'élément de notification
+    const notification = document.createElement('div');
+    notification.className = `notification notification-${type}`;
+    notification.textContent = message;
+    
+    // Ajouter les styles
+    notification.style.cssText = `
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        padding: 15px 20px;
+        border-radius: 5px;
+        color: white;
+        font-weight: bold;
+        z-index: 10000;
+        max-width: 300px;
+        word-wrap: break-word;
+        animation: slideIn 0.3s ease-out;
+    `;
+    
+    // Styles selon le type
+    if (type === 'success') {
+        notification.style.backgroundColor = '#4CAF50';
+    } else if (type === 'error') {
+        notification.style.backgroundColor = '#f44336';
+    } else {
+        notification.style.backgroundColor = '#2196F3';
+    }
+    
+    // Ajouter l'animation CSS
+    const style = document.createElement('style');
+    style.textContent = `
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        @keyframes slideOut {
+            from { transform: translateX(0); opacity: 1; }
+            to { transform: translateX(100%); opacity: 0; }
+        }
+    `;
+    document.head.appendChild(style);
+    
+    // Ajouter au DOM
+    document.body.appendChild(notification);
+    
+    // Supprimer après 3 secondes
+    setTimeout(() => {
+        notification.style.animation = 'slideOut 0.3s ease-in';
+        setTimeout(() => {
+            if (notification.parentNode) {
+                notification.parentNode.removeChild(notification);
+            }
+        }, 300);
+    }, 3000);
+}
+
+// Ajouter l'événement pour l'onglet "Recommandations"
+document.addEventListener('DOMContentLoaded', () => {
+    // Gérer l'onglet "Recommandations"
+    const recommendationsTab = document.querySelector('.nav-tab[data-page="recommendations"]');
+    if (recommendationsTab) {
+        recommendationsTab.addEventListener('click', () => {
+            // Masquer toutes les pages
+            document.querySelectorAll('.page').forEach(page => {
+                page.classList.remove('active');
+            });
+            // Afficher la page des recommandations
+            document.getElementById('recommendations-page').classList.add('active');
+            // Charger les recommandations
+            loadRecommendations();
+        });
+    }
+
+    // Gérer l'onglet "Bonus/Malus"
+    const bonusTab = document.querySelector('.nav-tab[data-page="bonus"]');
+    if (bonusTab) {
+        bonusTab.addEventListener('click', async () => {
+            // Masquer toutes les pages
+            document.querySelectorAll('.page').forEach(page => {
+                page.classList.remove('active');
+            });
+            // Afficher la page bonus/malus
+            document.getElementById('bonus-page').classList.add('active');
+            // Charger les bonus/malus
+            if (typeof renderBonusMalus === 'function') {
+                await renderBonusMalus();
+            }
+        });
+    }
+
+    // Gérer l'onglet "Actions"
+    const actionsTab = document.querySelector('.nav-tab[data-page="actions"]');
+    if (actionsTab) {
+        actionsTab.addEventListener('click', async () => {
+            // Masquer toutes les pages
+            document.querySelectorAll('.page').forEach(page => {
+                page.classList.remove('active');
+            });
+            // Afficher la page actions
+            document.getElementById('actions-page').classList.add('active');
+            // Charger les actions
+            if (typeof renderActions === 'function') {
+                await renderActions();
+            }
+        });
+    }
+
+    // Gérer l'onglet "Contacts"
+    const contactsTab = document.querySelector('.nav-tab[data-page="contacts"]');
+    if (contactsTab) {
+        contactsTab.addEventListener('click', () => {
+            // Masquer toutes les pages
+            document.querySelectorAll('.page').forEach(page => {
+                page.classList.remove('active');
+            });
+            // Afficher la page contacts
+            document.getElementById('contacts-page').classList.add('active');
+            // Charger les contacts
+            if (typeof renderContacts === 'function') {
+                renderContacts();
+            }
+        });
+    }
+});
+    </script>
+    
+
+</body>
+</html>

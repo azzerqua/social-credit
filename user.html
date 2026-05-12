@@ -1,0 +1,3254 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Mon Score Social</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
+  <link rel="stylesheet" href="/styles.css" />
+  <meta name="theme-color" content="#121212">
+  
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+
+<script>
+// Variables globales pour la gestion de session
+let sessionRefreshInterval;
+let refreshInterval;
+
+// Fonction pour vérifier et rafraîchir la session
+async function checkAndRefreshSession() {
+    try {
+        const response = await fetch('/.netlify/functions/me', {
+            method: 'GET',
+            credentials: 'include'
+        });
+
+        if (!response.ok) {
+            // Session expirée, essayer de rafraîchir
+            return await refreshSession();
+        }
+
+        const result = await response.json();
+        return result.user;
+    } catch (error) {
+        console.error('Erreur de vérification de session:', error);
+        return false;
+    }
+}
+
+// Fonction pour rafraîchir le token
+async function refreshSession() {
+    try {
+        const response = await fetch('/.netlify/functions/refresh-token', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' }
+        });
+
+        if (!response.ok) {
+            throw new Error('Impossible de rafraîchir la session');
+        }
+
+        const result = await response.json();
+        if (result.success && result.user) {
+            // Mettre à jour le localStorage avec les nouvelles données utilisateur
+            localStorage.setItem('currentUser', JSON.stringify(result.user));
+            return result.user;
+        }
+        return false;
+    } catch (error) {
+        console.error('Erreur de refresh session:', error);
+        await logout();
+        return false;
+    }
+}
+
+async function logout() {
+    if (sessionRefreshInterval) {
+        clearInterval(sessionRefreshInterval);
+    }
+    if (refreshInterval) {
+        clearInterval(refreshInterval);
+    }
+    
+    try {
+        // Appeler la fonction logout côté serveur pour nettoyer les cookies
+        await fetch('/.netlify/functions/logout', {
+            method: 'POST',
+            credentials: 'include'
+        });
+    } catch (error) {
+        console.error('Erreur lors de la déconnexion:', error);
+    }
+    
+    localStorage.removeItem('authToken');
+    localStorage.removeItem('currentUser');
+    localStorage.removeItem('isAdmin'); // Nettoyer l'ancien
+    window.location.href = 'index.html';
+}
+</script>
+<script>
+// Vérification SYNCHRONE avant même le chargement du DOM
+// Vérification SYNCHRONE avant même le chargement du DOM
+
+
+    // Variables globales (refreshInterval déjà déclaré plus haut)
+    let lastUpdateTime = Date.now();
+    let notificationHideTimeout;
+
+    // Fonction améliorée pour rafraîchir les données utilisateur
+    async function refreshCurrentUser(showNotification = false) {
+        const syncIndicator = document.getElementById('syncIndicator');
+        const notification = document.getElementById('syncNotification');
+        
+        try {
+            // Afficher l'indicateur de synchronisation
+            syncIndicator.classList.add('syncing');
+            
+            const user = JSON.parse(localStorage.getItem('currentUser'));
+            if (!user?.id) return;
+
+            const response = await fetch('/.netlify/functions/neon-proxy', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    query: `
+                        SELECT id, name, initials, hashed_password, role, score, history, share_code
+                        FROM contacts
+                        WHERE id = ${user.id}
+                    `
+                })
+            });
+            
+            if (!response.ok) {
+                throw new Error('Erreur réseau');
+            }
+            
+            const result = await response.json();
+            
+            // Vérifier plusieurs formats de réponse possibles
+            let userData = null;
+            if (result.data && Array.isArray(result.data) && result.data.length > 0) {
+                userData = result.data[0];
+            } else if (result.rows && Array.isArray(result.rows) && result.rows.length > 0) {
+                userData = result.rows[0];
+            }
+            
+            if (userData) {
+                const updatedUser = userData;
+                
+                // S'assurer que l'historique est parsé comme JSON si c'est une string
+                if (updatedUser.history && typeof updatedUser.history === 'string') {
+                    try {
+                        updatedUser.history = JSON.parse(updatedUser.history);
+                    } catch (e) {
+                        console.error('Erreur parsing history:', e);
+                        updatedUser.history = [];
+                    }
+                }
+                
+                const oldUser = JSON.parse(localStorage.getItem('currentUser'));
+                
+                // Vérifier si le score a changé
+                const scoreChanged = oldUser.score !== updatedUser.score;
+                
+                // Mettre à jour le stockage local
+                localStorage.setItem('currentUser', JSON.stringify(updatedUser));
+                
+                // Mettre à jour l'affichage seulement si nécessaire
+                if (scoreChanged || showNotification) {
+                    document.getElementById('detail-score-large').textContent = updatedUser.score;
+                    document.getElementById('userName').textContent = updatedUser.name;
+                    document.getElementById('userAvatar').textContent = updatedUser.initials || updatedUser.name.substring(0,2).toUpperCase();
+                    updateDialPosition(updatedUser.score);
+                    showCurrentBonuses(updatedUser.score);
+                    renderContactHistor(updatedUser);
+                    updateBackground(updatedUser.score);
+                    
+                    // Afficher une notification si le score a changé
+                    if (scoreChanged && showNotification) {
+                        const diff = updatedUser.score - oldUser.score;
+                        const notificationText = diff > 0 
+                            ? `+${diff} points!` 
+                            : `${diff} points`;
+                        
+                        showNotification(notificationText, diff > 0 ? 'success' : 'error');
+                    }
+                }
+                
+                // Mettre à jour l'indicateur de synchronisation
+                lastUpdateTime = Date.now();
+                syncIndicator.classList.remove('syncing', 'error');
+                syncIndicator.title = `Dernière synchronisation: ${new Date().toLocaleTimeString()}`;
+            }
+        } catch (err) {
+            console.error('Erreur rafraîchissement user depuis Neon', err);
+            syncIndicator.classList.remove('syncing');
+            syncIndicator.classList.add('error');
+            syncIndicator.title = 'Erreur de synchronisation';
+            
+            if (showNotification) {
+                showNotification('Erreur de synchronisation', 'error');
+            }
+        }
+    }
+
+    // Fonction pour afficher les notifications
+    function showNotification(message, type = 'info') {
+        const notification = document.getElementById('syncNotification');
+        if (!notification) return;
+
+        notification.textContent = message;
+        notification.className = 'notification show';
+        
+        if (type === 'success') {
+            notification.style.background = '#4CAF50';
+        } else if (type === 'error') {
+            notification.style.background = '#f44336';
+        } else {
+            notification.style.background = '#2196F3';
+        }
+        
+        if (notificationHideTimeout) {
+            clearTimeout(notificationHideTimeout);
+        }
+
+        notificationHideTimeout = setTimeout(() => {
+            notification.classList.remove('show');
+        }, 2000);
+    }
+
+    // Vérifier périodiquement les changements
+    function startAutoRefresh() {
+        // Rafraîchir toutes les 30 secondes
+        refreshInterval = setInterval(() => {
+            refreshCurrentUser(true);
+        }, 30000);
+        
+        // Also refresh when the page becomes visible again
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) {
+                refreshCurrentUser(true);
+            }
+        });
+        
+        // Rafraîchir quand l'application reprend le focus
+        window.addEventListener('focus', () => {
+            refreshCurrentUser(true);
+        });
+    }
+
+
+
+async function refreshCurrentUser() {
+    try {
+        const user = JSON.parse(localStorage.getItem('currentUser'));
+        if (!user?.id) return;
+
+const response = await fetch('/.netlify/functions/neon-proxy', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    query: `
+      SELECT id, name, initials, hashed_password, role, score, history, avatar_gradient, share_code
+      FROM contacts
+      WHERE id = ${user.id}
+    `
+  })
+});
+        const result = await response.json();
+        
+        // Vérifier plusieurs formats de réponse possibles
+        let userData = null;
+        if (result.data && Array.isArray(result.data) && result.data.length > 0) {
+            userData = result.data[0];
+        } else if (result.rows && Array.isArray(result.rows) && result.rows.length > 0) {
+            userData = result.rows[0];
+        }
+        
+        if (userData) {
+            const updatedUser = userData;
+            
+            // S'assurer que l'historique est parsé comme JSON si c'est une string
+            if (updatedUser.history && typeof updatedUser.history === 'string') {
+                try {
+                    updatedUser.history = JSON.parse(updatedUser.history);
+                } catch (e) {
+                    console.error('Erreur parsing history:', e);
+                    updatedUser.history = [];
+                }
+            }
+            
+            localStorage.setItem('currentUser', JSON.stringify(updatedUser));
+
+            // Mettre à jour l'affichage
+            document.getElementById('detail-score-large').textContent = updatedUser.score;
+            document.getElementById('userName').textContent = updatedUser.name;
+            document.getElementById('userAvatar').textContent = updatedUser.initials || updatedUser.name.substring(0,2).toUpperCase();
+            updateDialPosition(updatedUser.score);
+            showCurrentBonuses(updatedUser.score);
+            renderContactHistor(updatedUser);
+            updateBackground(updatedUser.score);
+            if (updatedUser.avatar_gradient) {
+  const [color1, color2] = updatedUser.avatar_gradient.split(',');
+  applyGradient(color1, color2);
+}
+            await loadRecommendationHistory();
+        }
+    } catch (err) {
+        console.error('Erreur rafraîchissement user depuis Neon', err);
+    }
+}
+
+
+// Fonctions d'affichage
+function updateDialPosition(score) {
+    const min = 500, max = 1500;
+    const angle = ((score - min) / (max - min)) * 180;
+    document.getElementById("dial-marker").style.transform = `rotate(${angle}deg)`;
+}
+
+// Bonus / malus
+async function showCurrentBonusesLegacy(score) {
+  try {
+    const neonBonuses = await queryNeon('SELECT * FROM bonus_malus');
+    const container = document.getElementById('current-bonuses');
+    
+    container.innerHTML = neonBonuses
+      .filter(b => (b.type === "bonus" && score >= b.threshold) || 
+                  (b.type === "malus" && score <= b.threshold))
+      .map(b => `
+        <div class="bonus-item ${b.type}">
+          <div class="bonus-icon">
+            <i class="${b.icon}"></i>
+          </div>
+          <div class="bonus-content">
+            <div class="bonus-title">${b.title}</div>
+            <div class="bonus-description">${b.description}</div>
+          </div>
+        </div>
+      `).join('') || '<p>Aucun bonus/malus applicable</p>';
+
+  } catch (error) {
+    document.getElementById('current-bonuses').innerHTML = 
+      '<p class="error">Erreur de chargement</p>';
+  }
+}
+
+
+
+
+
+// Fonction pour appliquer le gradient à l'avatar
+function applyGradient(color1, color2) {
+  const avatar = document.getElementById('userAvatar');
+  avatar.style.background = `linear-gradient(135deg, ${color1} 0%, ${color2} 100%)`;
+}
+
+// Fonction pour sauvegarder le gradient dans la base de données
+async function saveGradientToDB(color1, color2) {
+  try {
+    const user = JSON.parse(localStorage.getItem('currentUser'));
+    if (!user?.id) return;
+
+    const gradientValue = `${color1},${color2}`;
+    
+    const response = await fetch('/.netlify/functions/neon-proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query: `
+          UPDATE contacts 
+          SET avatar_gradient = '${gradientValue}'
+          WHERE id = ${user.id}
+        `
+      })
+    });
+    
+    if (response.ok) {
+      // Mettre à jour l'utilisateur dans le localStorage
+      user.avatar_gradient = gradientValue;
+      localStorage.setItem('currentUser', JSON.stringify(user));
+      
+      showNotification('Dégradé enregistré!', 'success');
+    }
+  } catch (err) {
+    console.error('Erreur sauvegarde gradient', err);
+    showNotification('Erreur lors de la sauvegarde', 'error');
+  }
+}
+
+// Fonction pour charger le gradient depuis la base de données
+async function loadGradientFromDB() {
+  try {
+    const user = JSON.parse(localStorage.getItem('currentUser'));
+    if (!user?.id) return;
+
+    if (user.avatar_gradient) {
+      const [color1, color2] = user.avatar_gradient.split(',');
+      applyGradient(color1, color2);
+      return;
+    }
+
+    const response = await fetch('/.netlify/functions/neon-proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query: `
+          SELECT avatar_gradient 
+          FROM contacts 
+          WHERE id = ${user.id}
+        `
+      })
+    });
+
+    const result = await response.json();
+    const dbGradient = result?.rows?.[0]?.avatar_gradient;
+
+    if (dbGradient) {
+      const [color1, color2] = dbGradient.split(',');
+      applyGradient(color1, color2);
+      user.avatar_gradient = dbGradient;
+      localStorage.setItem('currentUser', JSON.stringify(user));
+    } else {
+      // 👇 Dégradé par défaut si rien en base - sans notification ni sauvegarde automatique
+      const defaultColor1 = "#6a11cb";
+      const defaultColor2 = "#2575fc";
+      applyGradient(defaultColor1, defaultColor2);
+      // Ne pas sauvegarder automatiquement pour éviter la notification
+    }
+  } catch (err) {
+    console.error('Erreur chargement gradient', err);
+  }
+}
+
+const supervisorState = {
+  quotaRemaining: 0,
+  contacts: [],
+  selectedContact: null
+};
+
+function updateSupervisorQuotaUI() {
+  const quotaEl = document.getElementById('supervisorQuotaValue');
+  if (quotaEl) {
+    quotaEl.textContent = supervisorState.quotaRemaining;
+  }
+}
+
+function renderSupervisorAssignedContacts() {
+  const listEl = document.getElementById('supervisorAssignedList');
+  if (!listEl) return;
+
+  if (!Array.isArray(supervisorState.contacts) || supervisorState.contacts.length === 0) {
+    listEl.innerHTML = '<p class="no-items">Aucune personne attribuee</p>';
+    return;
+  }
+
+  listEl.innerHTML = supervisorState.contacts.map(contact => {
+    const gradientStyle = contact.avatar_gradient
+      ? (() => {
+          const [c1, c2] = contact.avatar_gradient.split(',');
+          return `background: linear-gradient(135deg, ${c1} 0%, ${c2} 100%);`;
+        })()
+      : 'background: linear-gradient(135deg, #6a11cb 0%, #2575fc 100%);';
+
+    return `
+      <button class="supervisor-assigned-item" data-contact-id="${contact.id}">
+        <span class="user-avatar-mini" style="${gradientStyle}">
+          ${(contact.initials || contact.name.substring(0, 2)).toUpperCase()}
+        </span>
+        <span class="supervisor-assigned-name">${contact.name}</span>
+        <span class="supervisor-assigned-score">${contact.score}</span>
+      </button>
+    `;
+  }).join('');
+
+  document.querySelectorAll('.supervisor-assigned-item').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = Number(btn.getAttribute('data-contact-id'));
+      openSupervisorTargetModal(id);
+    });
+  });
+}
+
+async function loadSupervisorDashboard() {
+  const response = await fetch('/.netlify/functions/supervisor', {
+    method: 'GET',
+    credentials: 'include'
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.error || 'Erreur de chargement superviseur');
+  }
+
+  const result = await response.json();
+  supervisorState.quotaRemaining = Number(result.quotaRemaining || 0);
+  supervisorState.contacts = Array.isArray(result.contacts) ? result.contacts : [];
+  supervisorState.selectedContact = null;
+  updateSupervisorQuotaUI();
+  renderSupervisorAssignedContacts();
+}
+
+function openSupervisorTargetModal(contactId) {
+  const contact = supervisorState.contacts.find(c => Number(c.id) === Number(contactId));
+  if (!contact) return;
+
+  supervisorState.selectedContact = contact;
+
+  const avatarEl = document.getElementById('supervisorTargetAvatar');
+  const nameEl = document.getElementById('supervisorTargetName');
+  const scoreEl = document.getElementById('supervisorTargetScore');
+  const inputEl = document.getElementById('supervisorDeltaInput');
+  const reasonEl = document.getElementById('supervisorReasonInput');
+
+  if (avatarEl) {
+    avatarEl.textContent = (contact.initials || contact.name.substring(0, 2)).toUpperCase();
+    if (contact.avatar_gradient) {
+      const [c1, c2] = contact.avatar_gradient.split(',');
+      avatarEl.style.background = `linear-gradient(135deg, ${c1} 0%, ${c2} 100%)`;
+    } else {
+      avatarEl.style.background = 'linear-gradient(135deg, #6a11cb 0%, #2575fc 100%)';
+    }
+  }
+
+  if (nameEl) nameEl.textContent = contact.name;
+  if (scoreEl) scoreEl.textContent = `Score actuel: ${contact.score}`;
+  if (inputEl) inputEl.value = '10';
+  if (reasonEl) reasonEl.value = '';
+
+  document.getElementById('supervisor-target-modal').classList.remove('hidden');
+}
+
+function closeSupervisorTargetModal() {
+  supervisorState.selectedContact = null;
+  document.getElementById('supervisor-target-modal').classList.add('hidden');
+}
+
+async function applySupervisorDelta(direction) {
+  const target = supervisorState.selectedContact;
+  if (!target) return;
+
+  const inputEl = document.getElementById('supervisorDeltaInput');
+  const reasonEl = document.getElementById('supervisorReasonInput');
+  const amount = Math.abs(parseInt(inputEl?.value || '0', 10));
+  const reason = (reasonEl?.value || '').trim();
+  if (!Number.isInteger(amount) || amount <= 0) {
+    showNotification('Entrez un nombre de points valide', 'error');
+    return;
+  }
+
+  if (amount > 20) {
+    showNotification('Un superviseur ne peut modifier que 20 points maximum par action', 'error');
+    if (inputEl) {
+      inputEl.value = '20';
+    }
+    return;
+  }
+
+  const delta = direction === 'increase' ? amount : -amount;
+
+  const response = await fetch('/.netlify/functions/supervisor', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({
+      action: 'adjustScore',
+      payload: {
+        targetId: target.id,
+        delta,
+        reason
+      }
+    })
+  });
+
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    showNotification(result.error || 'Modification refusee', 'error');
+    return;
+  }
+
+  const changedBy = delta;
+  supervisorState.quotaRemaining = Number(result.quotaRemaining || 0);
+  const updatedContact = result.contact || {};
+  const targetIndex = supervisorState.contacts.findIndex(c => Number(c.id) === Number(updatedContact.id));
+  if (targetIndex >= 0) {
+    supervisorState.contacts[targetIndex].score = updatedContact.score;
+    supervisorState.selectedContact = supervisorState.contacts[targetIndex];
+  }
+
+  updateSupervisorQuotaUI();
+  renderSupervisorAssignedContacts();
+
+  const scoreEl = document.getElementById('supervisorTargetScore');
+  if (scoreEl && supervisorState.selectedContact) {
+    scoreEl.textContent = `Score actuel: ${supervisorState.selectedContact.score}`;
+  }
+
+  try {
+    if (typeof sendNotification === 'function' && updatedContact.id) {
+      const notificationTitle = changedBy > 0 ? 'Credits ajoutes' : 'Credits retires';
+      const notificationMessage = changedBy > 0
+        ? `+${changedBy} points modifies par votre superviseur`
+        : `${changedBy} points modifies par votre superviseur`;
+      await sendNotification(
+        updatedContact.id,
+        notificationTitle,
+        notificationMessage,
+        changedBy > 0 ? 'success' : 'warning',
+        '/user.html'
+      );
+    }
+  } catch (notifError) {
+    console.error('Erreur envoi notification superviseur:', notifError);
+  }
+
+  showNotification('Score mis a jour', 'success');
+}
+
+
+// Initialisation au chargement du DOM
+// Initialisation unique
+document.addEventListener('DOMContentLoaded', async () => {
+    try {
+        // Vérifier d'abord la session existante
+        let user = await checkAndRefreshSession();
+        
+        if (!user) {
+            // Essayer de rafraîchir la session
+            user = await refreshSession();
+            if (!user) {
+                await logout();
+                return;
+            }
+        }
+
+        // Vérifier que ce n'est pas un admin qui essaie d'accéder à la page user
+        if (user.role === 'admin') {
+            window.location.href = 'admin.html';
+            return;
+        }
+
+        const supervisorBtn = document.getElementById('supervisorBtn');
+        if (supervisorBtn) {
+            if (user.role === 'superviseur') {
+                supervisorBtn.classList.remove('hidden');
+                await loadSupervisorDashboard();
+            } else {
+                supervisorBtn.classList.add('hidden');
+            }
+        }
+
+        // Mettre à jour localStorage avec les données de session
+        localStorage.setItem('currentUser', JSON.stringify(user));
+
+        const contacts = JSON.parse(localStorage.getItem('socialCreditContacts')) || [];
+        const fullContact = contacts.find(c => c.id === user.id) || user;
+
+        document.getElementById('userName').textContent = user.name;
+        document.getElementById('userAvatar').textContent = user.initials || user.name.substring(0,2).toUpperCase();
+        document.getElementById('detail-score-large').textContent = user.score;
+        document.body.classList.remove('user-loading');
+
+        updateDialPosition(user.score);
+        showCurrentBonuses(fullContact.score);
+        renderContactHistor(fullContact);
+        updateBackground(user.score);
+
+        await loadGradientFromDB();
+        await refreshCurrentUser();
+        await loadRecommendationHistory();
+        await window.releaseNotesManager?.checkForUpdates(user.id);
+
+        // refresh auto des données utilisateur
+        refreshInterval = setInterval(() => refreshCurrentUser(true), 30000);
+        
+        // refresh auto de la session toutes les 10 minutes
+        sessionRefreshInterval = setInterval(async () => {
+            await refreshSession();
+        }, 10 * 60 * 1000);
+
+        window.addEventListener('focus', () => {
+            refreshCurrentUser(true);
+            checkAndRefreshSession();
+        });
+        
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) {
+                refreshCurrentUser(true);
+                checkAndRefreshSession();
+            }
+        });
+
+        // logout
+        document.getElementById('logoutBtn').addEventListener('click', () => {
+            logout();
+        });
+
+        // historique
+        const seeMoreBtn = document.getElementById('see-more-history');
+        if (seeMoreBtn) {
+            seeMoreBtn.addEventListener('click', () => {
+                const modal = document.getElementById('history-modal');
+                modal.classList.remove('hidden');
+                const fullList = document.getElementById("full-history-list");
+                
+                // Utiliser les données les plus récentes de l'utilisateur
+                const currentUser = JSON.parse(localStorage.getItem('currentUser')) || user;
+                const userHistory = currentUser.history || [];
+                
+                // S'assurer que l'historique est parsé si c'est une string
+                let parsedHistory = userHistory;
+                if (typeof userHistory === 'string' && userHistory.trim() !== '') {
+                    try {
+                        parsedHistory = JSON.parse(userHistory);
+                    } catch (e) {
+                        console.error('Erreur parsing history:', e);
+                        parsedHistory = [];
+                    }
+                }
+                
+                // Trier par date décroissante (plus récents en premier)
+                const sortedHistory = parsedHistory.slice().sort((a, b) => {
+                    const dateA = new Date(a.date);
+                    const dateB = new Date(b.date);
+                    return dateB - dateA; // Décroissant
+                });
+                
+                fullList.innerHTML = sortedHistory.map(renderHistoryItem).join('');
+                renderHistoryChart(parsedHistory, currentUser.initialScore || 1000);
+            });
+        }
+        const closeBtn = document.getElementById('close-history');
+        if (closeBtn) {
+            closeBtn.addEventListener('click', () => {
+                document.getElementById('history-modal').classList.add('hidden');
+            });
+        }
+
+        // palette dégradé
+       
+
+    
+
+
+
+    } catch (e) {
+        console.error("Init error", e);
+        document.body.classList.remove('user-loading');
+        localStorage.removeItem('currentUser');
+        window.location.href = 'index.html';
+    }
+});
+
+// Nettoyage
+window.addEventListener('beforeunload', () => {
+    if (refreshInterval) clearInterval(refreshInterval);
+    if (sessionRefreshInterval) clearInterval(sessionRefreshInterval);
+});
+
+
+document.addEventListener('DOMContentLoaded', () => {
+    const gradientBtn = document.getElementById('gradientBtn');
+    const gradientMenu = document.getElementById('gradientMenu');
+    const gradientOverlay = document.getElementById('gradientOverlay');
+    const closeGradientMenu = document.getElementById('closeGradientMenu');
+    const saveGradientBtn = document.getElementById('saveGradient');
+
+    console.log("DOM chargé. gradientBtn:", gradientBtn, "gradientMenu:", gradientMenu);
+
+    // Fonction pour fermer la modal
+    function closeGradientModal() {
+        gradientMenu.classList.add('hidden');
+        gradientOverlay.classList.add('hidden');
+    }
+
+    // Ouvrir la modal
+    if (gradientBtn && gradientMenu) {
+        gradientBtn.addEventListener('click', (e) => {
+            console.log("Bouton gradient cliqué !", e);
+            gradientMenu.classList.remove('hidden');
+            gradientOverlay.classList.remove('hidden');
+            console.log("Modal ouverte");
+        });
+    } else {
+        console.error("gradientBtn ou gradientMenu non trouvé !");
+    }
+
+    // Fermer avec le bouton X
+    if (closeGradientMenu) {
+        closeGradientMenu.addEventListener('click', closeGradientModal);
+    }
+
+    // Fermer en cliquant sur l'overlay
+    if (gradientOverlay) {
+        gradientOverlay.addEventListener('click', closeGradientModal);
+    }
+
+    // Sauvegarder le gradient
+    if (saveGradientBtn) {
+        saveGradientBtn.addEventListener('click', () => {
+            console.log("Bouton enregistrer gradient cliqué !");
+            const c1 = document.getElementById('color1').value;
+            const c2 = document.getElementById('color2').value;
+            console.log("Couleurs sélectionnées :", c1, c2);
+            applyGradient(c1, c2);
+            saveGradientToDB(c1, c2);
+            closeGradientModal();
+        });
+    } else {
+        console.error("saveGradientBtn non trouvé !");
+    }
+});
+
+// Fonction pour générer un code aléatoire
+function generateShareCode() {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let code = '';
+  for (let i = 0; i < 8; i++) {
+    code += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return code;
+}
+
+// Fonction pour obtenir un code unique
+async function getUniqueShareCode() {
+  let code;
+  let exists = true;
+  let attempts = 0;
+  const maxAttempts = 10;
+
+  while (exists && attempts < maxAttempts) {
+    code = generateShareCode();
+    // Vérifier si le code existe déjà
+    const response = await fetch('/.netlify/functions/neon-proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query: `SELECT id FROM contacts WHERE share_code = '${code}'`
+      })
+    });
+    const result = await response.json();
+    
+    // Vérifier plusieurs formats de réponse possibles
+    let hasData = false;
+    if (result.data && Array.isArray(result.data) && result.data.length > 0) {
+      hasData = true;
+    } else if (result.rows && Array.isArray(result.rows) && result.rows.length > 0) {
+      hasData = true;
+    }
+    
+    exists = hasData;
+    attempts++;
+  }
+
+  if (exists) {
+    throw new Error('Impossible de générer un code unique');
+  }
+  return code;
+}
+
+// Charger le code de partage
+async function loadShareCode() {
+  try {
+    const currentUser = JSON.parse(localStorage.getItem('currentUser'));
+    if (!currentUser?.id) return;
+
+    // Si l'utilisateur a déjà un share_code, l'afficher
+    if (currentUser.share_code) {
+      document.getElementById('shareCodeDisplay').textContent = currentUser.share_code;
+      return;
+    }
+
+    // Sinon, en générer un et le mettre à jour
+    const shareCode = await getUniqueShareCode();
+    const response = await fetch('/.netlify/functions/neon-proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query: `UPDATE contacts SET share_code = '${shareCode}' WHERE id = ${currentUser.id}`
+      })
+    });
+
+    if (response.ok) {
+      currentUser.share_code = shareCode;
+      localStorage.setItem('currentUser', JSON.stringify(currentUser));
+      document.getElementById('shareCodeDisplay').textContent = shareCode;
+    }
+  } catch (err) {
+    console.error(err);
+    showNotification('Erreur lors du chargement du code', 'error');
+  }
+}
+
+// Charger la liste des suivis
+// Fonction pour charger la liste des suivis ET des followers
+// Fonction pour charger la liste des suivis ET des followers
+async function loadFollowingList() {
+  try {
+    const currentUser = JSON.parse(localStorage.getItem('currentUser'));
+    if (!currentUser?.id) return;
+
+    // Récupérer à la fois les utilisateurs suivis ET les followers avec leurs gradients
+    const response = await fetch('/.netlify/functions/neon-proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query: `
+          -- Utilisateurs que je suis
+          SELECT c.id, c.name, c.score, c.share_code, c.avatar_gradient, 'following' as relationship
+          FROM follows f
+          JOIN contacts c ON f.followed_id = c.id
+          WHERE f.follower_id = ${currentUser.id}
+          
+          UNION
+          
+          -- Utilisateurs qui me suivent
+          SELECT c.id, c.name, c.score, c.share_code, c.avatar_gradient, 'follower' as relationship
+          FROM follows f
+          JOIN contacts c ON f.follower_id = c.id
+          WHERE f.followed_id = ${currentUser.id}
+        `
+      })
+    });
+
+    const result = await response.json();
+    const followingList = document.getElementById('followingList');
+    const followersList = document.getElementById('followersList');
+    
+    followingList.innerHTML = '';
+    followersList.innerHTML = '';
+
+    // Vérifier plusieurs formats de réponse possibles
+    let userData = [];
+    if (result.data && Array.isArray(result.data)) {
+      userData = result.data;
+    } else if (result.rows && Array.isArray(result.rows)) {
+      userData = result.rows;
+    }
+
+    if (userData.length > 0) {
+      const following = userData.filter(user => user.relationship === 'following');
+      const followers = userData.filter(user => user.relationship === 'follower');
+      
+      // Afficher les utilisateurs que je suis (avec score)
+      if (following.length > 0) {
+        following.forEach(user => {
+          const li = document.createElement('li');
+          
+          // Appliquer le dégradé personnalisé ou utiliser un dégradé par défaut
+          let gradientStyle = 'background: linear-gradient(135deg, #6a11cb 0%, #2575fc 100%);';
+          if (user.avatar_gradient) {
+            const [color1, color2] = user.avatar_gradient.split(',');
+            gradientStyle = `background: linear-gradient(135deg, ${color1} 0%, ${color2} 100%);`;
+          }
+          
+          li.innerHTML = `
+            <div class="user-info-compact">
+              <span class="user-avatar-mini" style="${gradientStyle}">${user.name.substring(0, 2).toUpperCase()}</span>
+              <div class="user-details">
+                <span class="user-name">${user.name}</span>
+                <span class="user-score">Score: ${user.score}</span>
+              </div>
+            </div>
+            <button class="unfollow-btn" data-user-id="${user.id}" title="Ne plus suivre">
+              <i class="fas fa-user-times"></i>
+            </button>
+          `;
+          followingList.appendChild(li);
+        });
+      } else {
+        followingList.innerHTML = '<li class="no-items">Vous ne suivez personne</li>';
+      }
+      
+      // Afficher les utilisateurs qui me suivent (sans score)
+      if (followers.length > 0) {
+        followers.forEach(user => {
+          const li = document.createElement('li');
+          
+          // Vérifier si je suis déjà cet utilisateur
+          const isFollowing = following.some(f => f.id === user.id);
+          
+          // Appliquer le dégradé personnalisé ou utiliser un dégradé par défaut
+          let gradientStyle = 'background: linear-gradient(135deg, #6a11cb 0%, #2575fc 100%);';
+          if (user.avatar_gradient) {
+            const [color1, color2] = user.avatar_gradient.split(',');
+            gradientStyle = `background: linear-gradient(135deg, ${color1} 0%, ${color2} 100%);`;
+          }
+          
+          li.innerHTML = `
+            <div class="follower-info">
+              <span class="user-avatar-mini" style="${gradientStyle}">${user.name.substring(0, 2).toUpperCase()}</span>
+              <span class="follower-name">${user.name}</span>
+            </div>
+            ${isFollowing 
+              ? '<span class="follow-status"><i class="fas fa-check"></i></span>' 
+              : `<button class="follow-back-btn" data-user-id="${user.id}" title="Suivre en retour">
+                   <i class="fas fa-user-plus"></i>
+                 </button>`
+            }
+          `;
+          followersList.appendChild(li);
+        });
+      } else {
+        followersList.innerHTML = '<li class="no-items">Personne ne vous suit</li>';
+      }
+
+      // Ajouter les événements pour les boutons
+      document.querySelectorAll('.unfollow-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const followedId = btn.getAttribute('data-user-id');
+          await unfollowUser(followedId);
+        });
+      });
+      
+      document.querySelectorAll('.follow-back-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const userId = btn.getAttribute('data-user-id');
+          await followUser(userId);
+        });
+      });
+    } else {
+      followingList.innerHTML = '<li class="no-items">Vous ne suivez personne</li>';
+      followersList.innerHTML = '<li class="no-items">Personne ne vous suit</li>';
+    }
+  } catch (err) {
+    console.error(err);
+    showNotification('Erreur lors du chargement de la liste', 'error');
+  }
+}
+
+// Ne plus suivre un utilisateur
+async function unfollowUser(followedId) {
+  try {
+    const currentUser = JSON.parse(localStorage.getItem('currentUser'));
+    if (!currentUser?.id) return;
+
+    const response = await fetch('/.netlify/functions/neon-proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query: `DELETE FROM follows WHERE follower_id = ${currentUser.id} AND followed_id = ${followedId}`
+      })
+    });
+
+    if (response.ok) {
+      showNotification('Utilisateur retiré', 'success');
+      loadFollowingList(); // Rafraîchir la liste
+    } else {
+      showNotification('Erreur', 'error');
+    }
+  } catch (err) {
+    console.error(err);
+    showNotification('Erreur', 'error');
+  }
+}
+
+// Fonction pour suivre un utilisateur
+async function followUser(userId) {
+  try {
+    const currentUser = JSON.parse(localStorage.getItem('currentUser'));
+    if (!currentUser?.id) {
+      showNotification('Erreur utilisateur', 'error');
+      return;
+    }
+
+    // Vérifier qu'on ne se suit pas soi-même
+    if (userId == currentUser.id) {
+      showNotification('Vous ne pouvez pas vous suivre vous-même', 'error');
+      return;
+    }
+
+    // Ajouter la relation de suivi
+    const response = await fetch('/.netlify/functions/neon-proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query: `INSERT INTO follows (follower_id, followed_id) VALUES (${currentUser.id}, ${userId})`
+      })
+    });
+
+    if (response.ok) {
+      showNotification('Utilisateur suivi!', 'success');
+      loadFollowingList(); // Rafraîchir la liste
+    } else {
+      const error = await response.json();
+      if (error.message && error.message.includes('unique constraint')) {
+        showNotification('Vous suivez déjà cet utilisateur', 'error');
+      } else {
+        showNotification('Erreur lors du suivi', 'error');
+      }
+    }
+  } catch (err) {
+    console.error(err);
+    showNotification('Erreur', 'error');
+  }
+}
+
+// Initialisation des événements pour la modal
+document.addEventListener('DOMContentLoaded', () => {
+  // Ouvrir la modal
+  document.getElementById('followsBtn').addEventListener('click', () => {
+    document.getElementById('follows-modal').classList.remove('hidden');
+    loadShareCode();
+    loadFollowingList();
+  });
+
+  // Fermer la modal
+  document.getElementById('closeFollowsModal').addEventListener('click', () => {
+    document.getElementById('follows-modal').classList.add('hidden');
+  });
+
+  // Copier le code de partage
+  document.getElementById('copyShareCode').addEventListener('click', () => {
+    const shareCode = document.getElementById('shareCodeDisplay').textContent;
+    navigator.clipboard.writeText(shareCode).then(() => {
+      showNotification('Code copié!', 'success');
+    });
+  });
+
+  // Suivre un utilisateur
+  document.getElementById('followUserBtn').addEventListener('click', async () => {
+    const code = document.getElementById('followUserCode').value.trim();
+    if (!code) {
+      showNotification('Veuillez entrer un code', 'error');
+      return;
+    }
+
+    try {
+      // Récupérer l'utilisateur actuel
+      const currentUser = JSON.parse(localStorage.getItem('currentUser'));
+      if (!currentUser?.id) {
+        showNotification('Erreur utilisateur', 'error');
+        return;
+      }
+
+      // Chercher l'utilisateur par son share_code
+      const response = await fetch('/.netlify/functions/neon-proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: `SELECT id FROM contacts WHERE share_code = '${code}'`
+        })
+      });
+
+      const result = await response.json();
+      
+      // Vérifier plusieurs formats de réponse possibles
+      let userData = null;
+      if (result.data && Array.isArray(result.data) && result.data.length > 0) {
+        userData = result.data[0];
+      } else if (result.rows && Array.isArray(result.rows) && result.rows.length > 0) {
+        userData = result.rows[0];
+      }
+      
+      if (!userData) {
+        showNotification('Utilisateur non trouvé', 'error');
+        return;
+      }
+
+      const followedUser = userData;
+      const followedId = followedUser.id;
+
+      // Vérifier qu'on ne se suit pas soi-même
+      if (followedId === currentUser.id) {
+        showNotification('Vous ne pouvez pas vous suivre vous-même', 'error');
+        return;
+      }
+
+      // Ajouter la relation de suivi
+      const followResponse = await fetch('/.netlify/functions/neon-proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: `INSERT INTO follows (follower_id, followed_id) VALUES (${currentUser.id}, ${followedId})`
+        })
+      });
+
+      if (followResponse.ok) {
+        showNotification('Utilisateur suivi!', 'success');
+        document.getElementById('followUserCode').value = '';
+        loadFollowingList(); // Rafraîchir la liste
+      } else {
+        const error = await followResponse.json();
+        if (error.message && error.message.includes('unique constraint')) {
+          showNotification('Vous suivez déjà cet utilisateur', 'error');
+        } else {
+          showNotification('Erreur lors du suivi', 'error');
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      showNotification('Erreur', 'error');
+    }
+  });
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  const supervisorBtn = document.getElementById('supervisorBtn');
+  const closeSupervisorModalBtn = document.getElementById('closeSupervisorModal');
+  const closeSupervisorTargetBtn = document.getElementById('closeSupervisorTargetModal');
+  const supervisorIncreaseBtn = document.getElementById('supervisorIncreaseBtn');
+  const supervisorDecreaseBtn = document.getElementById('supervisorDecreaseBtn');
+
+  if (supervisorBtn) {
+    supervisorBtn.addEventListener('click', async () => {
+      const supervisorModal = document.getElementById('supervisor-modal');
+      const assignedList = document.getElementById('supervisorAssignedList');
+      if (assignedList) {
+        assignedList.innerHTML = '<p class="no-items">Chargement...</p>';
+      }
+      if (supervisorModal) {
+        supervisorModal.classList.remove('hidden');
+      }
+      try {
+        await loadSupervisorDashboard();
+      } catch (err) {
+        if (assignedList) {
+          assignedList.innerHTML = '<p class="no-items">Erreur de chargement</p>';
+        }
+        showNotification(err.message || 'Erreur superviseur', 'error');
+      }
+    });
+  }
+
+  if (closeSupervisorModalBtn) {
+    closeSupervisorModalBtn.addEventListener('click', () => {
+      document.getElementById('supervisor-modal').classList.add('hidden');
+    });
+  }
+
+  if (closeSupervisorTargetBtn) {
+    closeSupervisorTargetBtn.addEventListener('click', closeSupervisorTargetModal);
+  }
+
+  if (supervisorIncreaseBtn) {
+    supervisorIncreaseBtn.addEventListener('click', () => applySupervisorDelta('increase'));
+  }
+
+  if (supervisorDecreaseBtn) {
+    supervisorDecreaseBtn.addEventListener('click', () => applySupervisorDelta('decrease'));
+  }
+});
+
+// Gestion du modal de recommandation
+document.addEventListener('DOMContentLoaded', () => {
+  // Ouvrir le modal
+// Modifiez l'événement d'ouverture du modal pour appeler cette fonction
+document.getElementById('recommendationBtn').addEventListener('click', () => {
+    document.getElementById('recommendation-modal').classList.remove('hidden');
+    loadRecommendationHistory(); // Charger l'historique
+});
+
+  // Fermer le modal
+  document.getElementById('closeRecommendationModal').addEventListener('click', () => {
+    document.getElementById('recommendation-modal').classList.add('hidden');
+  });
+
+  document.getElementById('cancelRecommendation').addEventListener('click', () => {
+    document.getElementById('recommendation-modal').classList.add('hidden');
+  });
+
+  // Envoyer la recommandation
+document.getElementById('sendRecommendation').addEventListener('click', async () => {
+    const object = document.getElementById('recommendationObject').value.trim();
+    const description = document.getElementById('recommendationDescription').value.trim();
+    const credits = parseInt(document.getElementById('recommendationCredits').value);
+
+    // Validation
+    if (!object || !description || !credits) {
+        showNotification('Veuillez remplir tous les champs', 'error');
+        return;
+    }
+
+    if (credits < 1 || credits > 40) {
+        showNotification('Les crédits doivent être entre 1 et 40', 'error');
+        return;
+    }
+
+    try {
+        const currentUser = JSON.parse(localStorage.getItem('currentUser'));
+        if (!currentUser?.id) {
+            showNotification('Erreur utilisateur', 'error');
+            return;
+        }
+
+        // Vérifier que l'utilisateur a suffisamment de crédits
+        if (currentUser.score < credits) {
+            showNotification('Crédits insuffisants', 'error');
+            return;
+        }
+
+        // Tenter de créer la table si elle n'existe pas
+        try {
+            await fetch('/.netlify/functions/neon-proxy', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    query: `
+                        CREATE TABLE IF NOT EXISTS recommendations (
+                            id SERIAL PRIMARY KEY,
+                            sender_id BIGINT NOT NULL REFERENCES contacts(id),
+                            object TEXT NOT NULL,
+                            description TEXT NOT NULL,
+                            credits INTEGER NOT NULL CHECK (credits > 0 AND credits <= 40),
+                            status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
+                            multiplier INTEGER DEFAULT 1 CHECK (multiplier IN (0, 1, 2, 3)),
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW(),
+                            admin_reason TEXT,
+                            admin_decision_date TIMESTAMP WITHOUT TIME ZONE
+                        )
+                    `
+                })
+            });
+        } catch (tableError) {
+            console.error('Erreur lors de la création de la table recommendations:', tableError);
+            // On continue même si la création échoue, la table existe peut-être déjà
+        }
+
+        // Insérer la recommandation
+        const insertResponse = await fetch('/.netlify/functions/neon-proxy', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                query: `
+                    INSERT INTO recommendations (sender_id, object, description, credits)
+                    VALUES (${currentUser.id}, '${object.replace(/'/g, "''")}', '${description.replace(/'/g, "''")}', ${credits})
+                    RETURNING id
+                `
+            })
+        });
+
+        if (!insertResponse.ok) {
+            const errorText = await insertResponse.text();
+            console.error('Erreur détaillée:', errorText);
+            throw new Error('Erreur lors de l\'insertion de la recommandation: ' + errorText);
+        }
+
+        const insertResult = await insertResponse.json();
+        
+        // Vérifier plusieurs formats de réponse possibles
+        let recommendationData = null;
+        if (insertResult.data && Array.isArray(insertResult.data) && insertResult.data.length > 0) {
+            recommendationData = insertResult.data[0];
+        } else if (insertResult.rows && Array.isArray(insertResult.rows) && insertResult.rows.length > 0) {
+            recommendationData = insertResult.rows[0];
+        } else {
+            console.error('No recommendation data found in response:', insertResult);
+            throw new Error('Erreur lors de l\'insertion de la recommandation');
+        }
+        
+        const recommendationId = recommendationData.id;
+
+        // Mettre à jour le score de l'expéditeur (déduire les crédits)
+        const newScore = currentUser.score - credits;
+        const updateScoreResponse = await fetch('/.netlify/functions/neon-proxy', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                query: `
+                    UPDATE contacts 
+                    SET score = ${newScore} 
+                    WHERE id = ${currentUser.id}
+                `
+            })
+        });
+
+        if (!updateScoreResponse.ok) {
+            throw new Error('Erreur lors de la mise à jour du score');
+        }
+
+        // Mettre à jour l'historique de l'expéditeur
+        const historyEntry = {
+            date: new Date().toISOString(),
+            change: -credits,
+            reason: `Recommandation envoyée à l'admin: ${object}`,
+            type: 'recommendation_sent',
+            recommendationId: recommendationId
+        };
+
+        const updatedHistory = [historyEntry, ...(currentUser.history || [])];
+        const updateHistoryResponse = await fetch('/.netlify/functions/neon-proxy', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                query: `
+                    UPDATE contacts 
+                    SET history = '${JSON.stringify(updatedHistory).replace(/'/g, "''")}'::jsonb 
+                    WHERE id = ${currentUser.id}
+                `
+            })
+        });
+
+        if (!updateHistoryResponse.ok) {
+            throw new Error('Erreur lors de la mise à jour de l\'historique');
+        }
+
+        // Mettre à jour le localStorage
+        currentUser.score = newScore;
+        currentUser.history = updatedHistory;
+        localStorage.setItem('currentUser', JSON.stringify(currentUser));
+
+        // Mettre à jour l'affichage
+        document.getElementById('detail-score-large').textContent = newScore;
+        renderContactHistor(currentUser);
+        updateBackground(newScore);
+
+        // Fermer le modal et réinitialiser le formulaire
+        document.getElementById('recommendation-modal').classList.add('hidden');
+        document.getElementById('recommendationObject').value = '';
+        document.getElementById('recommendationDescription').value = '';
+        document.getElementById('recommendationCredits').value = '10';
+
+        showNotification('Recommandation envoyée à l\'administrateur!', 'success');
+    } catch (err) {
+        console.error(err);
+        showNotification('Erreur lors de l\'envoi: ' + err.message, 'error');
+    }
+});
+});
+
+// Ajoutez cette fonction pour charger l'historique des recommandations
+async function loadRecommendationHistory() {
+    try {
+        const currentUser = JSON.parse(localStorage.getItem('currentUser'));
+        if (!currentUser?.id) return;
+
+        const response = await fetch('/.netlify/functions/neon-proxy', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                query: `
+                    SELECT id, object, description, credits, status, multiplier, admin_reason, admin_decision_date, created_at
+                    FROM recommendations
+                    WHERE sender_id = ${currentUser.id}
+                    ORDER BY created_at DESC
+                `
+            })
+        });
+
+        const result = await response.json();
+        const historyList = document.getElementById('recommendation-history-list');
+        historyList.innerHTML = '';
+
+        // Vérifier plusieurs formats de réponse possibles
+        let recommendationData = [];
+        if (result.data && Array.isArray(result.data)) {
+            recommendationData = result.data;
+        } else if (result.rows && Array.isArray(result.rows)) {
+            recommendationData = result.rows;
+        }
+
+        if (recommendationData.length > 0) {
+            recommendationData.forEach(rec => {
+                const item = document.createElement('div');
+                item.className = 'recommendation-history-item';
+                
+                let statusText = '';
+                if (rec.status === 'accepted') {
+                    statusText = `Acceptée (x${rec.multiplier})`;
+                } else if (rec.status === 'rejected') {
+                    statusText = 'Refusée';
+                } else {
+                    statusText = 'En attente';
+                }
+
+                item.innerHTML = `
+                    <div class="recommendation-history-header">
+                        <div class="recommendation-history-object">${rec.object}</div>
+                        <div class="recommendation-history-status ${rec.status}">${statusText}</div>
+                    </div>
+                    <div class="recommendation-history-description">${rec.description}</div>
+                    <div class="recommendation-history-credits">Crédits: ${rec.credits}</div>
+                    ${rec.admin_reason ? `<div class="recommendation-history-reason">Raison: ${rec.admin_reason}</div>` : ''}
+                    <div class="recommendation-history-date">Décision: ${rec.admin_decision_date ? new Date(rec.admin_decision_date).toLocaleString() : 'N/A'}</div>
+                `;
+                historyList.appendChild(item);
+            });
+        } else {
+            historyList.innerHTML = '<p>Aucune recommandation passée</p>';
+        }
+    } catch (err) {
+        console.error(err);
+        document.getElementById('recommendation-history-list').innerHTML = '<p>Erreur de chargement</p>';
+    }
+}
+
+
+
+
+</script>
+
+
+  <style>
+    body {
+    padding-top: 25px;
+      margin: 0;
+      background-color: #121212;
+      color: white;
+      font-family: Arial, sans-serif;
+      ;
+    }
+    .notification {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      box-sizing: border-box;
+      padding: 12px 16px;
+      text-align: center;
+      font-weight: 600;
+      color: #fff;
+      z-index: 10000;
+      transform: translateY(-100%);
+      opacity: 0;
+      transition: transform 0.2s ease, opacity 0.2s ease;
+      pointer-events: none;
+      border-radius: 0 0 10px 10px;
+    }
+    .notification.show {
+      transform: translateY(0);
+      opacity: 1;
+    }
+    .logout-btn {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      background: none;
+      border: none;
+      color: white;
+      font-size: 1.2rem;
+      cursor: pointer;
+    }
+    .user-container {
+      padding: 20px;
+      max-width: 500px;
+      margin: 0 auto;
+              overflow-y: auto; /* Permettre le défilement */
+  max-height: 100vh; /* Hauteur maximale */
+    }
+    .detail-avatar {
+      width: 100px;
+      height: 100px;
+      border-radius: 50%;
+      background-color: #4CAF50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2.5rem;
+      margin: 0 auto;
+      color: white;
+    }
+    .detail-name {
+      text-align: center;
+      font-size: 1.8rem;
+      margin-top: 10px;
+    }
+.btn-see-more {
+      display: block;
+      width: 100%;
+      padding: 10px;
+      background-color: #333;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      text-align: center;
+      margin-top: 15px;
+      transition: background-color 0.3s;
+}
+    .btn-see-more:hover {
+      background-color: #444;
+    }
+
+.history-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.9);
+  color: white;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 10px;
+  margin-top: 20px;
+  z-index: 1000;
+  overflow-y: auto;
+  border-top-left-radius: 32px;
+  border-top-right-radius: 32px;
+}
+.history-modal.hidden {
+  display: none;
+}
+.modul-content {
+  width: 100%;
+  max-width: 800px;
+}
+.close-btn {
+  background: none;
+  border: none;
+  color: white;
+  font-size: 1.5rem;
+  cursor: pointer;
+  float: right;
+}
+    .score-bg {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: -1;
+      opacity: 0.1;
+      transition: background-color 1s ease;
+    }
+
+
+
+
+
+
+    .gradient-btn {
+  position: absolute;
+  top: 20px;
+  right: 70px;
+  background: none;
+  border: none;
+  color: white;
+  font-size: 1.2rem;
+  cursor: pointer;
+  z-index: 10;
+}
+
+.notifications-btn {
+  position: absolute;
+  top: 20px;
+  right: 110px;
+  background: none;
+  border: none;
+  color: white;
+  font-size: 1.2rem;
+  cursor: pointer;
+  z-index: 10;
+  transition: color 0.3s;
+}
+
+.notifications-btn:hover {
+  color: #4CAF50;
+}
+
+.notifications-btn.active {
+  color: #4CAF50;
+}
+
+.gradient-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 999;
+  display: none;
+}
+
+.gradient-overlay:not(.hidden) {
+  display: block;
+}
+
+.gradient-menu {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: #2a2a2a;
+  padding: 20px;
+  border-radius: 15px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.7);
+  z-index: 1000;
+  width: 300px;
+  display: block;
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255,255,255,0.1);
+}
+
+.gradient-menu.hidden {
+  display: none;
+}
+
+.gradient-menu .close-gradient {
+  position: absolute;
+  top: 10px;
+  right: 15px;
+  background: none;
+  border: none;
+  color: #aaa;
+  font-size: 1.5rem;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.gradient-menu .close-gradient:hover {
+  color: white;
+}
+
+.gradient-menu h3 {
+  margin-top: 0;
+  font-size: 1rem;
+  text-align: center;
+}
+
+.color-pickers {
+  display: flex;
+  justify-content: space-between;
+  margin: 15px 0;
+}
+
+.color-picker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.color-picker label {
+  font-size: 0.8rem;
+  margin-bottom: 5px;
+}
+
+.color-picker input[type="color"] {
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 50%;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+#saveGradient {
+  width: 100%;
+  padding: 8px;
+  background-color: #4CAF50;
+  color: white;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+}
+/* Bouton Suivis */
+.follows-btn {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  background: none;
+  border: none;
+  color: white;
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+.supervisor-btn {
+  position: absolute;
+  top: 20px;
+  left: 140px;
+  background: none;
+  border: none;
+  color: white;
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+.supervisor-btn.hidden {
+  display: none;
+}
+
+/* Modal de gestion des suivis ------------------------------------------------ Version améliorée */
+#follows-modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.85);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+  backdrop-filter: blur(5px);
+  opacity: 0;
+  visibility: hidden;
+  transition: all 0.3s ease;
+}
+
+#follows-modal:not(.hidden) {
+  opacity: 1;
+  visibility: visible;
+}
+
+.modal-content {
+  background: linear-gradient(135deg, #1e1e1e 0%, #2d2d2d 100%);
+  padding: 25px;
+  border-radius: 16px;
+  width: 90%;
+  max-width: 500px;
+  color: white;
+  max-height: 85vh;
+  overflow-y: auto;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  border: 1px solid #444;
+  position: relative;
+  transform: translateY(20px);
+  transition: transform 0.3s ease;
+}
+
+#follows-modal:not(.hidden) .modal-content {
+  transform: translateY(0);
+}
+
+.modal-content h2 {
+  text-align: center;
+  margin-top: 0;
+  margin-bottom: 25px;
+  font-size: 1.8rem;
+  color: #fff;
+  position: relative;
+  padding-bottom: 10px;
+}
+
+.modal-content h2::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 25%;
+  width: 50%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #4CAF50, transparent);
+}
+
+.modal-content h3 {
+  font-size: 1.2rem;
+  margin-bottom: 15px;
+  color: #e0e0e0;
+  display: flex;
+  align-items: center;
+}
+
+.modal-content h3 i {
+  margin-right: 10px;
+  color: #4CAF50;
+}
+
+.close-btn {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  background: none;
+  border: none;
+  color: #aaa;
+  font-size: 1.8rem;
+  cursor: pointer;
+  transition: color 0.2s;
+  z-index: 10;
+}
+
+.close-btn:hover {
+  color: white;
+}
+
+/* Section code de partage */
+.share-code-section {
+  background-color: rgba(255, 255, 255, 0.05);
+  padding: 20px;
+  border-radius: 12px;
+  margin-bottom: 25px;
+  border: 1px solid #333;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+}
+
+.share-code-display {
+  background: rgba(0, 0, 0, 0.3);
+  padding: 15px;
+  border-radius: 8px;
+  text-align: center;
+  font-size: 1.5rem;
+  font-family: 'Courier New', monospace;
+  letter-spacing: 2px;
+  color: #4CAF50;
+  font-weight: bold;
+  border: 1px dashed #4CAF50;
+  flex: 1;
+}
+
+/* Bouton Copier sur le côté */
+#copyShareCode {
+  padding: 10px 15px;
+  background: linear-gradient(135deg, #4CAF50 0%, #2E7D32 100%);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#copyShareCode:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 6px rgba(33, 150, 243, 0.3);
+}
+
+#copyShareCode:active {
+  transform: translateY(0);
+}
+
+/* Section suivre un utilisateur - Version compacte */
+.follow-user-section.compact {
+  background-color: rgba(255, 255, 255, 0.05);
+  padding: 15px;
+  border-radius: 12px;
+  margin-bottom: 20px;
+  border: 1px solid #333;
+}
+
+.input-with-button {
+  display: flex;
+  gap: 10px;
+}
+
+.input-with-button input {
+  flex: 1;
+  padding: 10px 15px;
+  border-radius: 8px;
+  border: 1px solid #444;
+  background-color: rgba(0, 0, 0, 0.3);
+  color: white;
+  font-size: 1rem;
+  transition: border-color 0.2s;
+}
+
+.input-with-button input:focus {
+  outline: none;
+  border-color: #4CAF50;
+}
+
+.input-with-button button {
+  padding: 10px 15px;
+  background: linear-gradient(135deg, #2196F3 0%, #0D47A1 100%);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.input-with-button button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 6px rgba(33, 150, 243, 0.3);
+}
+
+.input-with-button button:active {
+  transform: translateY(0);
+}
+
+/* Conteneur des listes */
+.lists-container {
+  display: flex;
+  gap: 20px;
+  margin-top: 15px;
+}
+
+.list-section {
+  flex: 1;
+  background-color: rgba(255, 255, 255, 0.05);
+  padding: 15px;
+  border-radius: 12px;
+  border: 1px solid #333;
+}
+
+.list-section h3 {
+  margin-top: 0;
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 15px;
+  color: #e0e0e0;
+}
+
+.list-section h3 i {
+  font-size: 0.9rem;
+  color: #4CAF50;
+}
+
+/* Listes compactes */
+.compact-list {
+  list-style-type: none;
+  padding: 0;
+  margin: 0;
+}
+
+.compact-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  transition: background-color 0.2s;
+}
+
+.compact-list li:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+  border-radius: 8px;
+}
+
+.compact-list li:last-child {
+  border-bottom: none;
+}
+
+.user-info-compact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  flex: 1;
+}
+
+/* Avatar avec dégradé personnalisé depuis la base de données */
+.user-avatar-mini {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.9rem;
+  flex-shrink: 0;
+  color: white;
+  font-weight: bold;
+}
+
+.user-details {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.user-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  color: #e0e0e0;
+  margin-bottom: 2px;
+}
+
+.user-score {
+  font-size: 0.8rem;
+  color: #aaa;
+}
+
+/* Pour les utilisateurs qui nous suivent (seulement le nom) */
+.follower-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+}
+
+.follower-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  color: #e0e0e0;
+}
+
+/* Boutons compacts */
+.unfollow-btn, .follow-back-btn {
+  background: none;
+  border: none;
+  color: #aaa;
+  cursor: pointer;
+  padding: 6px 10px;
+  border-radius: 4px;
+  transition: all 0.2s;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.unfollow-btn:hover {
+  color: #f44336;
+  background: rgba(244, 67, 54, 0.1);
+}
+
+.follow-back-btn:hover {
+  color: #4CAF50;
+  background: rgba(76, 175, 80, 0.1);
+}
+
+.follow-status {
+  color: #4CAF50;
+  padding: 5px;
+  font-size: 0.9rem;
+}
+
+.no-items {
+  text-align: center;
+  color: #888;
+  font-style: italic;
+  padding: 15px 10px;
+}
+
+/* Animation d'entrée */
+@keyframes modalAppear {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+#follows-modal:not(.hidden) .modal-content {
+  animation: modalAppear 0.3s ease-out;
+}
+
+/* Responsive */
+@media (max-width: 600px) {
+  .lists-container {
+    flex-direction: column;
+  }
+  
+  .user-name, .follower-name {
+    max-width: 100px;
+  }
+  
+  .modal-content {
+    padding: 20px 15px;
+  }
+  
+  .list-section {
+    padding: 12px;
+  }
+}
+
+.recommendation-btn {
+  position: absolute;
+  top: 20px;
+  left: 80px;
+  background: none;
+  border: none;
+  color: white;
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+#recommendation-modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.85);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+  backdrop-filter: blur(5px);
+}
+
+#recommendation-modal.hidden {
+  display: none;
+}
+
+#supervisor-modal,
+#supervisor-target-modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.85);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+  backdrop-filter: blur(5px);
+}
+
+#supervisor-modal.hidden,
+#supervisor-target-modal.hidden {
+  display: none;
+}
+
+.supervisor-quota-box {
+  margin: 10px 0 15px;
+  padding: 12px;
+  border: 1px solid #333;
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.supervisor-assigned-item {
+  width: 100%;
+  border: 1px solid #333;
+  background-color: rgba(255, 255, 255, 0.04);
+  color: white;
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.supervisor-assigned-name {
+  flex: 1;
+}
+
+.supervisor-assigned-score {
+  color: #9be7a3;
+  font-weight: 600;
+}
+
+.supervisor-target-card {
+  text-align: center;
+  margin-bottom: 15px;
+}
+
+.form-group {
+  margin-bottom: 15px;
+}
+
+.form-control {
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid #444;
+  background-color: rgba(0, 0, 0, 0.3);
+  color: white;
+  font-size: 1rem;
+}
+
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.btn-secondary {
+  background-color: #666;
+}
+
+/* Ajoutez ce CSS pour l'historique des recommandations */
+.recommendation-history-section {
+    margin-top: 30px;
+    border-top: 1px solid #333;
+    padding-top: 20px;
+}
+
+.recommendation-history-section h3 {
+    margin-bottom: 15px;
+}
+
+.recommendation-history-item {
+    background-color: rgba(255, 255, 255, 0.05);
+    border-radius: 8px;
+    padding: 12px;
+    margin-bottom: 10px;
+    border-left: 3px solid #555;
+}
+
+.recommendation-history-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 5px;
+}
+
+.recommendation-history-object {
+    font-weight: bold;
+}
+
+.recommendation-history-status {
+    font-size: 0.8rem;
+    padding: 2px 8px;
+    border-radius: 4px;
+}
+
+.recommendation-history-status.accepted {
+    background-color: #4CAF50;
+}
+
+.recommendation-history-status.rejected {
+    background-color: #f44336;
+}
+
+.recommendation-history-description {
+    margin-bottom: 5px;
+    color: #ccc;
+}
+
+.recommendation-history-credits {
+    font-weight: bold;
+    color: #4CAF50;
+}
+
+.recommendation-history-reason {
+    margin-top: 5px;
+    font-style: italic;
+    color: #aaa;
+}
+
+.recommendation-history-date {
+    font-size: 0.8rem;
+    color: #888;
+    margin-top: 5px;
+}
+
+/* Styles pour le modal de notifications */
+#notifications-modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.85);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+  backdrop-filter: blur(5px);
+}
+
+#notifications-modal.hidden {
+  display: none;
+}
+
+.notifications-status {
+  background-color: rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 20px;
+  border: 1px solid #333;
+}
+
+.status-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.status-item:last-child {
+  margin-bottom: 0;
+}
+
+.status-label {
+  font-weight: 500;
+  color: #e0e0e0;
+}
+
+.status-value {
+  font-weight: bold;
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+
+.status-value.success {
+  background-color: rgba(76, 175, 80, 0.2);
+  color: #4CAF50;
+}
+
+.status-value.error {
+  background-color: rgba(244, 67, 54, 0.2);
+  color: #f44336;
+}
+
+.status-value.warning {
+  background-color: rgba(255, 193, 7, 0.2);
+  color: #FFC107;
+}
+
+.notifications-controls {
+  margin-bottom: 20px;
+}
+
+.notifications-controls .btn {
+  margin-right: 10px;
+  margin-bottom: 10px;
+}
+
+.notifications-info {
+  background-color: rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  padding: 20px;
+  border: 1px solid #333;
+}
+
+.notifications-info p {
+  margin-bottom: 15px;
+  color: #e0e0e0;
+  font-weight: 500;
+}
+
+.notifications-info ul {
+  margin: 0;
+  padding-left: 20px;
+  color: #ccc;
+}
+
+.notifications-info li {
+  margin-bottom: 8px;
+}
+
+body.user-loading .user-container {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.user-loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  background: #121212;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+body.user-loading .user-loading-overlay {
+  display: flex;
+}
+
+.user-skeleton-card {
+  width: min(520px, 92vw);
+}
+
+.user-skeleton-avatar,
+.user-skeleton-line,
+.user-skeleton-block {
+  background: linear-gradient(90deg, #242424 25%, #343434 37%, #242424 63%);
+  background-size: 400% 100%;
+  animation: userSkeletonShimmer 1.3s ease-in-out infinite;
+}
+
+.user-skeleton-avatar {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  margin: 0 auto 16px;
+}
+
+.user-skeleton-line {
+  height: 16px;
+  border-radius: 10px;
+  margin: 10px auto;
+}
+
+.user-skeleton-line.name { width: 220px; height: 20px; }
+.user-skeleton-line.score { width: 120px; }
+.user-skeleton-block { height: 110px; border-radius: 14px; margin-top: 14px; }
+
+@keyframes userSkeletonShimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}
+
+  </style>
+</head>
+<body class="user-loading">
+  <!-- Optionnel : effet de fond -->
+  <div class="score-bg" id="scoreBackground"></div>
+
+  <div class="user-loading-overlay" id="userLoadingOverlay">
+    <div class="user-skeleton-card">
+      <div class="user-skeleton-avatar"></div>
+      <div class="user-skeleton-line name"></div>
+      <div class="user-skeleton-line score"></div>
+      <div class="user-skeleton-block"></div>
+      <div class="user-skeleton-block"></div>
+    </div>
+  </div>
+
+ 
+  
+  <!-- Notification -->
+  <div class="notification" id="syncNotification"></div>
+
+
+  <button class="logout-btn" id="logoutBtn">
+    <i class="fas fa-sign-out-alt"></i>
+  </button>
+  <button class="gradient-btn" id="gradientBtn">
+  <i class="fas fa-palette"></i>
+</button>
+  <button class="notifications-btn" id="notificationsBtn" title="Gérer les notifications">
+    <i class="fas fa-bell"></i>
+  </button>
+
+<div class="gradient-overlay hidden" id="gradientOverlay"></div>
+<div class="gradient-menu hidden" id="gradientMenu">
+  <button class="close-gradient" id="closeGradientMenu">&times;</button>
+  <h3>Personnaliser votre avatar</h3>
+  <div class="color-pickers">
+    <div class="color-picker">
+      <label>Couleur 1</label>
+      <input type="color" id="color1" value="#6a11cb">
+    </div>
+    <div class="color-picker">
+      <label>Couleur 2</label>
+      <input type="color" id="color2" value="#2575fc">
+    </div>
+  </div>
+  <button id="saveGradient">Enregistrer</button>
+</div>
+
+
+
+<!-- Bouton Suivis -->
+<button class="follows-btn" id="followsBtn">
+  <i class="fas fa-users"></i>
+</button>
+
+<button class="supervisor-btn hidden" id="supervisorBtn">
+  <i class="fas fa-user-shield"></i>
+</button>
+
+<!-- Modal de gestion des suivis -->
+<!-- Modal de gestion des suivis - Version améliorée -->
+
+<!-- Modal de gestion des suivis -->
+<div id="follows-modal" class="hidden">
+  <div class="modal-content">
+    <span class="close-btn" id="closeFollowsModal">&times;</span>
+    <h2><i class="fas fa-users"></i> Gérer mes suivis</h2>
+    
+    <div class="share-code-section">
+
+      <div class="share-code-display" id="shareCodeDisplay"></div>
+  <button id="copyShareCode">
+    <i class="fas fa-copy"></i> 
+  </button>
+      
+    </div>
+    
+    <div class="follow-user-section compact">
+      <div class="input-with-button">
+        <input type="text" id="followUserCode" placeholder="Code utilisateur">
+        <button id="followUserBtn" title="Suivre cet utilisateur">
+          <i class="fas fa-user-plus"></i>
+        </button>
+      </div>
+    </div>
+    
+    <div class="lists-container">
+      <div class="list-section">
+        <h3><i class="fas fa-user-check"></i> Je suis</h3>
+        <ul id="followingList" class="compact-list"></ul>
+      </div>
+      
+      <div class="list-section">
+        <h3><i class="fas fa-user-friends"></i> Me suivent</h3>
+        <ul id="followersList" class="compact-list"></ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+
+<!-- Modal de recommandation -->
+<div id="recommendation-modal" class="hidden">
+  <div class="modal-content">
+    <span class="close-btn" id="closeRecommendationModal">&times;</span>
+    <h2><i class="fas fa-paper-plane"></i> Faire une recommandation</h2>
+    
+    <div class="form-group">
+      <label for="recommendationObject">Objet</label>
+      <input type="text" id="recommendationObject" class="form-control" placeholder="Objet de la recommandation">
+    </div>
+    
+    <div class="form-group">
+      <label for="recommendationDescription">Description</label>
+      <textarea id="recommendationDescription" class="form-control" rows="3" placeholder="Description détaillée"></textarea>
+    </div>
+    
+    <div class="form-group">
+      <label for="recommendationCredits">Crédits (1-40)</label>
+      <input type="number" id="recommendationCredits" class="form-control" min="1" max="40" value="10">
+    </div>
+    
+    <div class="modal-footer">
+      <button id="cancelRecommendation" class="btn btn-secondary">Annuler</button>
+      <button id="sendRecommendation" class="btn">Envoyer</button>
+    </div>
+
+
+<div class="recommendation-history-section">
+    <h3>Historique de mes recommandations</h3>
+    <div id="recommendation-history-list"></div>
+</div>
+  </div>
+</div>
+
+<div id="supervisor-modal" class="hidden">
+  <div class="modal-content">
+    <span class="close-btn" id="closeSupervisorModal">&times;</span>
+    <h2><i class="fas fa-user-shield"></i> Supervision SC</h2>
+    <div class="supervisor-quota-box">
+      Quota restant: <strong id="supervisorQuotaValue">0</strong>
+    </div>
+    <div id="supervisorAssignedList" class="compact-list"></div>
+  </div>
+</div>
+
+<div id="supervisor-target-modal" class="hidden">
+  <div class="modal-content">
+    <span class="close-btn" id="closeSupervisorTargetModal">&times;</span>
+    <h2><i class="fas fa-sliders-h"></i> Modifier le score</h2>
+    <div class="supervisor-target-card">
+      <div class="detail-avatar" id="supervisorTargetAvatar">--</div>
+      <h3 id="supervisorTargetName">Contact</h3>
+      <p id="supervisorTargetScore">Score actuel: 0</p>
+    </div>
+    <div class="form-group">
+      <label for="supervisorDeltaInput">Nombre de points</label>
+      <input type="number" id="supervisorDeltaInput" class="form-control" min="1" max="20" value="10">
+    </div>
+    <div class="form-group">
+      <label for="supervisorReasonInput">Raison (optionnel)</label>
+      <textarea id="supervisorReasonInput" class="form-control" rows="3" placeholder="Ex: comportement exemplaire"></textarea>
+    </div>
+    <div class="modal-footer">
+      <button id="supervisorDecreaseBtn" class="btn btn-secondary"><i class="fas fa-minus"></i> Retirer</button>
+      <button id="supervisorIncreaseBtn" class="btn"><i class="fas fa-plus"></i> Ajouter</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal de gestion des notifications -->
+<div id="notifications-modal" class="hidden">
+  <div class="modal-content">
+    <span class="close-btn" id="closeNotificationsModal">&times;</span>
+    <h2><i class="fas fa-bell"></i> Notifications</h2>
+    
+    <div class="notifications-status" id="notificationsStatus">
+      <div class="status-item">
+        <span class="status-label">Support:</span>
+        <span class="status-value" id="supportStatus">Vérification...</span>
+      </div>
+      <div class="status-item">
+        <span class="status-label">Permission:</span>
+        <span class="status-value" id="permissionStatus">Vérification...</span>
+      </div>
+      <div class="status-item">
+        <span class="status-label">Abonnement:</span>
+        <span class="status-value" id="subscriptionStatus">Vérification...</span>
+      </div>
+    </div>
+    
+    <div class="notifications-controls">
+      <button id="enableNotifications" class="btn btn-primary" style="display: none;">
+        <i class="fas fa-bell"></i> Activer les notifications
+      </button>
+      <button id="disableNotifications" class="btn btn-danger" style="display: none;">
+        <i class="fas fa-bell-slash"></i> Désactiver les notifications
+      </button>
+      <button id="testNotification" class="btn btn-secondary" style="display: none;">
+        <i class="fas fa-paper-plane"></i> Test notification
+      </button>
+    </div>
+    
+    <div class="notifications-info">
+      <p>Recevez des notifications instantanées lorsque :</p>
+      <ul>
+        <li>Vos crédits sociaux changent</li>
+        <li>Vos recommandations sont acceptées ou rejetées</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- Bouton pour ouvrir le modal de recommandation -->
+<button class="recommendation-btn" id="recommendationBtn">
+  <i class="fas fa-paper-plane"></i> 
+</button>
+
+
+
+
+  <div class="user-container">
+    <div class="detail-avatar" id="userAvatar">JD</div>
+    <h2 class="detail-name" id="userName">John Doe</h2>
+
+    <!-- Score Dial -->
+    <div class="detail-score-container">
+      <div class="score-dial">
+        <div class="dial-container">
+          <div class="dial-outline"></div>
+        </div>
+        <div class="dial-marker" id="dial-marker"></div>
+        <div class="dial-min">500</div>
+        <div class="dial-max">1500</div>
+        <div class="dial-center">
+          <div class="detail-score" id="detail-score-large">1000</div>
+          <div class="score-change" id="score-change"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bonus -->
+    
+    <div class="bonus-section">
+      <h3>Mes Privilèges & Restrictions</h3>
+      <div class="bonus-subsection">
+        <div class="bonus-subtitle-row">
+          <h4>Appliques</h4>
+          <button id="current-bonuses-more" class="btn-see-more" style="display:none;">Voir plus</button>
+        </div>
+        <div class="bonus-list" id="current-bonuses"></div>
+      </div>
+      <div class="bonus-subsection" id="upcoming-bonuses-section" style="display:none;">
+        <div class="bonus-subtitle-row">
+          <h4>A atteindre</h4>
+          <button id="upcoming-bonuses-more" class="btn-see-more" style="display:none;">Voir plus</button>
+        </div>
+        <div class="bonus-list" id="upcoming-bonuses"></div>
+      </div>
+    </div>
+
+<!-- Historique -->
+<div class="history-section">
+  
+  <div class="history-list" id="history-list"></div>
+  <button id="see-more-history" class="btn-see-more">Voir plus</button>
+</div>
+
+<!-- Modal plein écran -->
+<div id="history-modal" class="history-modal hidden">
+  <div class="modul-content">
+    <button id="close-history" class="close-btn"><i class="fas fa-times"></i></button>
+
+    <canvas id="historyChart"></canvas>
+    <div class="histry-list" id="full-history-list"></div>
+  </div>
+</div>
+
+
+  <script>
+    const userBonusViewState = {
+      appliedExpanded: false,
+      upcomingExpanded: false
+    };
+
+    function normalizeUserScopeUsers(value) {
+      if (Array.isArray(value)) {
+        return [...new Set(value.map(item => String(item)).filter(Boolean))];
+      }
+      if (typeof value === 'string' && value.trim()) {
+        try {
+          return normalizeUserScopeUsers(JSON.parse(value));
+        } catch (error) {
+          return value.split(',').map(item => item.trim()).filter(Boolean);
+        }
+      }
+      return [];
+    }
+
+    function normalizeUserBonusRule(rule) {
+      return {
+        ...rule,
+        scope_mode: rule?.scope_mode || 'all',
+        scope_users: normalizeUserScopeUsers(rule?.scope_users)
+      };
+    }
+
+    async function callUserBonusApi(action, payload = {}) {
+      const response = await fetch('/.netlify/functions/bonus-malus', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ action, payload })
+      });
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'Erreur bonus/malus');
+      }
+      return result;
+    }
+
+    function isUserRuleInScope(rule, userId) {
+      const normalizedUserId = String(userId);
+      const scopeUsers = normalizeUserScopeUsers(rule.scope_users);
+
+      if (rule.scope_mode === 'whitelist') {
+        return scopeUsers.includes(normalizedUserId);
+      }
+      if (rule.scope_mode === 'blacklist') {
+        return !scopeUsers.includes(normalizedUserId);
+      }
+      return true;
+    }
+
+    function computeUserBonusBuckets(score, userId, rules, modes) {
+      const applied = [];
+      const upcoming = [];
+
+      (rules || [])
+        .map(normalizeUserBonusRule)
+        .filter(rule => isUserRuleInScope(rule, userId))
+        .forEach(rule => {
+          const mode = modes[String(rule.id)] || 'normal';
+          const isAppliedByScore =
+            (rule.type === 'bonus' && score >= Number(rule.threshold)) ||
+            (rule.type === 'malus' && score <= Number(rule.threshold));
+          const item = {
+            ...rule,
+            user_mode: mode === 'a_atteindre' && isAppliedByScore ? 'atteint' : mode,
+            warning_state: mode === 'atteint' && !isAppliedByScore
+          };
+
+          if (mode === 'atteint') {
+            applied.push(item);
+            return;
+          }
+
+          if (mode === 'a_atteindre') {
+            if (isAppliedByScore) {
+              applied.push(item);
+            } else {
+              upcoming.push(item);
+            }
+            return;
+          }
+
+          if (isAppliedByScore) {
+            applied.push(item);
+          }
+        });
+
+      applied.sort(score >= 1000
+        ? (a, b) => Number(b.threshold) - Number(a.threshold)
+        : (a, b) => Number(a.threshold) - Number(b.threshold));
+
+      upcoming.sort(score >= 1000
+        ? (a, b) => Number(a.threshold) - Number(b.threshold)
+        : (a, b) => Number(b.threshold) - Number(a.threshold));
+
+      return { applied, upcoming };
+    }
+
+    function createUserBonusMarkup(item, future = false) {
+      const warningBadge = item.warning_state
+        ? `<button class="bonus-warning-badge" type="button" data-warning-bonus="${item.id}">!</button>`
+        : '';
+      const modeBadge = item.warning_state
+        ? warningBadge
+        : item.user_mode && item.user_mode !== 'normal'
+          ? `<span class="bonus-mode-badge">${item.user_mode.replace('_', ' ')}</span>`
+          : '';
+
+      return `
+        <div class="bonus-item ${item.type} ${future ? 'future' : ''}">
+          <div class="bonus-icon ${item.type}">
+            <i class="${item.icon}"></i>
+          </div>
+          <div class="bonus-content">
+            <div class="bonus-title">${item.title} ${modeBadge}</div>
+            <div class="bonus-threshold">Score ${item.type === 'bonus' ? '>=' : '<='} ${item.threshold}</div>
+            <div class="bonus-description">${item.description}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderUserBonusSection(containerId, buttonId, items, expandedKey, future, emptyText) {
+      const container = document.getElementById(containerId);
+      const button = document.getElementById(buttonId);
+      if (!container) return;
+
+      if (!items.length) {
+        container.innerHTML = `<p class="bonus-empty">${emptyText}</p>`;
+        if (button) button.style.display = 'none';
+        return;
+      }
+
+      const visibleItems = userBonusViewState[expandedKey] ? items : items.slice(0, 5);
+      container.innerHTML = visibleItems.map(item => createUserBonusMarkup(item, future)).join('');
+
+      if (button) {
+        if (items.length > 5) {
+          button.style.display = 'inline-flex';
+          button.textContent = userBonusViewState[expandedKey] ? 'Voir moins' : 'Voir plus';
+          button.onclick = () => {
+            userBonusViewState[expandedKey] = !userBonusViewState[expandedKey];
+            renderUserBonusSection(containerId, buttonId, items, expandedKey, future, emptyText);
+          };
+        } else {
+          button.style.display = 'none';
+        }
+      }
+
+      container.querySelectorAll('[data-warning-bonus]').forEach(buttonEl => {
+        buttonEl.addEventListener('click', (event) => {
+          event.stopPropagation();
+          alert("Vous l'avez deja atteint, mais votre score est maintenant en dessous du seuil. Il peut etre revoque a tout moment.");
+        });
+      });
+    }
+
+    async function renderUserCurrentBonuses(userOrScore) {
+      const storedUser = JSON.parse(localStorage.getItem('currentUser') || 'null');
+      const currentUser = typeof userOrScore === 'object' && userOrScore
+        ? userOrScore
+        : storedUser;
+      const currentScore = typeof userOrScore === 'object' && userOrScore
+        ? Number(userOrScore.score)
+        : typeof userOrScore === 'number'
+          ? Number(userOrScore)
+          : Number(currentUser?.score);
+
+      if (!currentUser?.id) {
+        return;
+      }
+
+      try {
+        const [rulesResult, modesResult] = await Promise.all([
+          callUserBonusApi('listRules'),
+          callUserBonusApi('listUserModes')
+        ]);
+
+        const modes = {};
+        (modesResult.modes || []).forEach(item => {
+          modes[String(item.bonus_malus_id)] = item.mode;
+        });
+
+        const { applied, upcoming } = computeUserBonusBuckets(
+          currentScore,
+          currentUser.id,
+          rulesResult.rules || [],
+          modes
+        );
+
+        const upcomingSection = document.getElementById('upcoming-bonuses-section');
+        if (upcomingSection) {
+          upcomingSection.style.display = upcoming.length > 0 ? 'block' : 'none';
+        }
+
+        renderUserBonusSection(
+          'current-bonuses',
+          'current-bonuses-more',
+          applied,
+          'appliedExpanded',
+          false,
+          'Aucun bonus/malus appliqué'
+        );
+
+        renderUserBonusSection(
+          'upcoming-bonuses',
+          'upcoming-bonuses-more',
+          upcoming,
+          'upcomingExpanded',
+          true,
+          'Aucun bonus/malus à atteindre'
+        );
+      } catch (error) {
+        console.error('Erreur de chargement bonus/malus:', error);
+        document.getElementById('current-bonuses').innerHTML = '<p class="bonus-empty">Erreur de chargement</p>';
+      }
+    }
+  </script>
+
+
+  <script src="release-notes.js"></script>
+  <script src="notifications.js"></script>
+  <script src="script.js"></script>
+  <script>
+    window.showCurrentBonuses = renderUserCurrentBonuses;
+  </script>
+  
+  <script>
+    // Initialisation des notifications push
+    document.addEventListener('DOMContentLoaded', async () => {
+      console.log('DOMContentLoaded - Initialisation notifications');
+      
+      // Attendre un peu que le script notifications.js soit chargé
+      setTimeout(async () => {
+        try {
+          console.log('Vérification window.notificationManager:', window.notificationManager);
+          const user = JSON.parse(localStorage.getItem('currentUser'));
+          console.log('Utilisateur actuel:', user);
+          
+          if (user?.id && window.notificationManager) {
+            console.log('Initialisation du NotificationManager...');
+            await window.notificationManager.initialize();
+            updateNotificationButton();
+            console.log('Notifications push initialisées');
+          } else {
+            console.log('Pas d\'initialisation - user:', !!user?.id, 'notificationManager:', !!window.notificationManager);
+          }
+        } catch (error) {
+          console.log('Erreur initialisation notifications:', error);
+        }
+      }, 2000); // Attendre 2s que la session soit stable
+    });
+
+    // Gestion du modal de notifications
+    let notificationsModal;
+
+    // Ouvrir le modal de notifications
+    document.getElementById('notificationsBtn').addEventListener('click', async () => {
+      await openNotificationsModal();
+    });
+
+    // Fermer le modal de notifications
+    document.getElementById('closeNotificationsModal').addEventListener('click', () => {
+      document.getElementById('notifications-modal').classList.add('hidden');
+    });
+
+    // Actions sur les boutons de notifications
+    document.getElementById('enableNotifications').addEventListener('click', async () => {
+      await enableNotifications();
+    });
+
+    document.getElementById('disableNotifications').addEventListener('click', async () => {
+      await disableNotifications();
+    });
+
+    document.getElementById('testNotification').addEventListener('click', async () => {
+      await testNotification();
+    });
+
+    async function openNotificationsModal() {
+      console.log('Ouverture du modal de notifications');
+      
+      const modal = document.getElementById('notifications-modal');
+      modal.classList.remove('hidden');
+
+      // Vérifier et initialiser le NotificationManager si nécessaire
+      if (!window.notificationManager) {
+        console.log('NotificationManager non disponible, tentative de création...');
+        try {
+          // Le script notifications.js devrait définir window.notificationManager
+          // Si ce n'est pas le cas, créer une instance basique
+          if (typeof NotificationManager !== 'undefined') {
+            window.notificationManager = new NotificationManager();
+            console.log('NotificationManager créé');
+          } else {
+            console.error('Classe NotificationManager non trouvée');
+          }
+        } catch (error) {
+          console.error('Erreur création NotificationManager:', error);
+        }
+      }
+
+      // Mettre à jour le statut
+      await updateNotificationStatus();
+    }
+
+    async function updateNotificationStatus() {
+      console.log('updateNotificationStatus appelée');
+      console.log('window.notificationManager:', window.notificationManager);
+
+      // Vérifier le support des notifications de base
+      const supportStatus = document.getElementById('supportStatus');
+      const permissionStatus = document.getElementById('permissionStatus');
+      const subscriptionStatus = document.getElementById('subscriptionStatus');
+
+      console.log('Éléments DOM trouvés:', {
+        supportStatus: !!supportStatus,
+        permissionStatus: !!permissionStatus,
+        subscriptionStatus: !!subscriptionStatus
+      });
+
+      if (!supportStatus || !permissionStatus || !subscriptionStatus) {
+        console.error('Éléments DOM non trouvés');
+        return;
+      }
+
+      if (!window.notificationManager) {
+        console.error('NotificationManager non disponible');
+        supportStatus.textContent = 'Erreur';
+        supportStatus.className = 'status-value error';
+        permissionStatus.textContent = 'Non disponible';
+        permissionStatus.className = 'status-value error';
+        subscriptionStatus.textContent = 'Non disponible';
+        subscriptionStatus.className = 'status-value error';
+        return;
+      }
+
+      try {
+        console.log('Appel de getStatus()...');
+        const status = await window.notificationManager.getStatus();
+        console.log('Status reçu:', status);
+
+        // Support
+        console.log('Mise à jour Support:', status.supported);
+        if (status.supported) {
+          supportStatus.textContent = 'Supporté';
+          supportStatus.className = 'status-value success';
+        } else {
+          supportStatus.textContent = 'Non supporté';
+          supportStatus.className = 'status-value error';
+        }
+
+        // Permission
+        console.log('Mise à jour Permission:', status.permission);
+        if (status.permission === 'granted') {
+          permissionStatus.textContent = 'Autorisée';
+          permissionStatus.className = 'status-value success';
+        } else if (status.permission === 'denied') {
+          permissionStatus.textContent = 'Refusée';
+          permissionStatus.className = 'status-value error';
+        } else {
+          permissionStatus.textContent = 'En attente';
+          permissionStatus.className = 'status-value warning';
+        }
+
+        // Abonnement
+        console.log('Mise à jour Abonnement:', status.subscribed);
+        if (status.subscribed) {
+          subscriptionStatus.textContent = 'Actif';
+          subscriptionStatus.className = 'status-value success';
+        } else {
+          subscriptionStatus.textContent = 'Inactif';
+          subscriptionStatus.className = 'status-value warning';
+        }
+
+        // Afficher/masquer les boutons appropriés
+        updateNotificationControls(status);
+
+      } catch (error) {
+        console.error('Erreur mise à jour statut:', error);
+        
+        // En cas d'erreur, afficher des statuts d'erreur
+        supportStatus.textContent = 'Erreur';
+        supportStatus.className = 'status-value error';
+        permissionStatus.textContent = 'Erreur';
+        permissionStatus.className = 'status-value error';
+        subscriptionStatus.textContent = 'Erreur';
+        subscriptionStatus.className = 'status-value error';
+      }
+    }
+
+    function updateNotificationControls(status) {
+      const enableBtn = document.getElementById('enableNotifications');
+      const disableBtn = document.getElementById('disableNotifications');
+      const testBtn = document.getElementById('testNotification');
+
+      if (status.supported && status.permission === 'granted' && status.subscribed) {
+        enableBtn.style.display = 'none';
+        disableBtn.style.display = 'inline-block';
+        testBtn.style.display = 'inline-block';
+      } else if (status.supported && status.permission !== 'denied') {
+        enableBtn.style.display = 'inline-block';
+        disableBtn.style.display = 'none';
+        testBtn.style.display = 'none';
+      } else {
+        enableBtn.style.display = 'none';
+        disableBtn.style.display = 'none';
+        testBtn.style.display = 'none';
+      }
+    }
+
+    async function enableNotifications() {
+      if (!window.notificationManager) return;
+
+      try {
+        console.log('Début activation notifications...');
+        
+        // D'abord, essayer de demander la permission si elle n'est pas accordée
+        if (Notification.permission === 'default') {
+          console.log('Demande de permission...');
+          const permission = await Notification.requestPermission();
+          console.log('Permission accordée:', permission);
+          
+          if (permission !== 'granted') {
+            showNotification('Permission refusée pour les notifications', 'error');
+            return;
+          }
+        }
+        
+        // Mettre à jour le statut après avoir obtenu la permission
+        await updateNotificationStatus();
+        
+        // Maintenant essayer de s'abonner
+        console.log('Tentative d\'abonnement...');
+        await window.notificationManager.subscribe();
+        
+        showNotification('Notifications activées avec succès!', 'success');
+        await updateNotificationStatus();
+        updateNotificationButton();
+      } catch (error) {
+        console.error('Erreur activation notifications:', error);
+        showNotification('Erreur lors de l\'activation des notifications: ' + error.message, 'error');
+      }
+    }
+
+    async function disableNotifications() {
+      if (!window.notificationManager) return;
+
+      try {
+        await window.notificationManager.unsubscribe();
+        showNotification('Notifications désactivées', 'info');
+        await updateNotificationStatus();
+        updateNotificationButton();
+      } catch (error) {
+        console.error('Erreur désactivation notifications:', error);
+        showNotification('Erreur lors de la désactivation', 'error');
+      }
+    }
+
+    async function testNotification() {
+      try {
+        const user = JSON.parse(localStorage.getItem('currentUser'));
+        if (user?.id && typeof sendNotification === 'function') {
+          await sendNotification(
+            user.id,
+            'Test de notification',
+            'Ceci est un test de notification push. Si vous voyez ce message, les notifications fonctionnent correctement!',
+            'info',
+            '/user.html'
+          );
+          showNotification('Notification de test envoyée!', 'success');
+        }
+      } catch (error) {
+        console.error('Erreur test notification:', error);
+        showNotification('Erreur lors du test', 'error');
+      }
+    }
+
+    function updateNotificationButton() {
+      const btn = document.getElementById('notificationsBtn');
+      if (window.notificationManager) {
+        window.notificationManager.getStatus().then(status => {
+          if (status.supported && status.permission === 'granted' && status.subscribed) {
+            btn.classList.add('active');
+          } else {
+            btn.classList.remove('active');
+          }
+        });
+      }
+    }
+  </script>
+
+</body>
+</html>
